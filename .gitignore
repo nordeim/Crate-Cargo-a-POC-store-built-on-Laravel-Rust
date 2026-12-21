@@ -1,0 +1,109 @@
+# ---------------------------------------------------------------------------
+# Crate & Cargo — Laravel Rust POC
+# ---------------------------------------------------------------------------
+# Tracked on purpose:
+#   Cargo.lock                 executable application, not a library
+#   package-lock.json          frontend lockfile
+#   .env.example               safe template for local setup
+#   .cargo/config.toml         tracked scaffold config; local overrides go in
+#                              .cargo/config.local.toml
+#   AGENTS.md, CLAUDE.md       agent instructions
+#   .agents/                   framework and project skills
+#   database/migrations/       schema source of truth
+#   database/seeders/          seed source of truth
+#   tests/                     feature tests
+#
+# Do not ignore Cargo.lock. Cargo's guidance for an executable application is
+# to commit the lockfile so release builds are reproducible.
+# ---------------------------------------------------------------------------
+
+# --- Environment and secrets ------------------------------------------------
+.env
+.env.*
+!.env.example
+
+# --- Rust / Cargo -----------------------------------------------------------
+/target/
+**/*.rs.bk
+*.pdb
+*.profraw
+*.profdata
+
+# Cargo.lock is intentionally NOT ignored. See the header note.
+
+# --- Local Cargo overrides --------------------------------------------------
+/.cargo/config.local.toml
+/.cargo/registry/
+/.cargo/git/
+
+# --- Node / frontend tooling ------------------------------------------------
+node_modules/
+.npm/
+.pnpm-store/
+.yarn/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.eslintcache
+.stylelintcache
+*.tsbuildinfo
+
+# --- Vite / Laravel Rust build output ---------------------------------------
+/public/build/
+/public/hot
+/bootstrap/ssr/
+.vite/
+vite.config.ts.timestamp-*
+vite.config.js.timestamp-*
+
+# --- Database: local SQLite and sidecars ------------------------------------
+# The POC may use database/database.sqlite; the scaffold default uses
+# storage/app/database.sqlite. Ignore both plus any SQLite WAL/SHM files.
+/database/*.sqlite
+/database/*.sqlite-*
+/database/*.sqlite3
+/database/*.db
+/storage/app/*.sqlite
+/storage/app/*.sqlite-*
+/storage/app/*.sqlite3
+/storage/app/*.db
+*.sqlite
+*.sqlite-*
+*.sqlite3
+
+# --- Storage: generated files -----------------------------------------------
+# The scaffold ships nested .gitignore files that keep the storage directory
+# structure while ignoring its contents. Do not ignore /storage/ wholesale.
+# These scoped rules are belt-and-braces for POC-specific generated files.
+/storage/logs/*.log
+/storage/app/*.sqlite
+/storage/app/*.sqlite-*
+/storage/app/*.sqlite3
+
+# --- Logs -------------------------------------------------------------------
+*.log
+
+# --- Test and coverage output -----------------------------------------------
+/coverage/
+lcov.info
+tarpaulin-report.html
+cobertura.xml
+
+# --- Deployment staging -----------------------------------------------------
+/.catapult/
+
+# --- OS / editor / IDE ------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+.fleet/
+*.iml
+*.swp
+*.swo
+*~
+.history/
+
+# --- Local agent settings ---------------------------------------------------
+.claude/settings.local.json
