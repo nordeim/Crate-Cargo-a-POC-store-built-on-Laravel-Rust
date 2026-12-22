@@ -1,0 +1,52 @@
+export interface Product {
+    id: number;
+    name: string;
+    slug: string;
+    description: string;
+    price_cents: number;
+    stock: number;
+    image_url: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+/** The shape stored in the session under the `cart` key. */
+export interface CartLine {
+    product_id: number;
+    quantity: number;
+}
+
+export interface Order {
+    id: number;
+    customer_name: string;
+    customer_email: string;
+    total_cents: number;
+    status: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface OrderItem {
+    id: number;
+    order_id: number;
+    product_id: number | null;
+    product_name: string;
+    unit_price_cents: number;
+    quantity: number;
+    line_total_cents: number;
+    created_at: string;
+    updated_at: string;
+}
+
+/** Flash values arrive as `unknown` on `usePage().flash`; narrow before rendering. */
+export interface FlashMessages {
+    toast?: string;
+    error?: string;
+}
+
+/** Props shared on every Inertia page by `HandleInertiaRequests`. */
+export interface SharedProps {
+    name: string;
+    cartCount?: number;
+    [key: string]: unknown;
+}

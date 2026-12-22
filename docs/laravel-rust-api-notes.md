@@ -44,7 +44,7 @@ Relevant pages used so far: `models.md`, `factories.md`, `migrations.md`, `schem
 | **Transactions** | `db::transaction(async \|tx\| { ... Ok(value) }).await?` — commits on `Ok`, rolls back on `Err`, returns the closure's value; queries on the connection (including model queries and `create!`) join the active transaction; `create!` inside a transaction uses a savepoint; nested `db::transaction` is a savepoint; `task::spawn` queries fail inside a transaction. | Checkout resolves all cart lines and writes `Order` + `OrderItem`s in one `db::transaction`; business rejection returns `Ok(Outcome::Rejected)` **before** any write; real DB errors propagate via `?` and roll back. |
 | **Seeders** | `#[seeder]` fn name is the CLI name (e.g. `#[seeder(store, without_events)] pub async fn store()`); discovered automatically once the module is declared in `database/seeders/mod.rs` and the fn re-exported; `#[seeder(default)]` is used by bare `laravel db:seed`; each seeder runs once per `db:seed` run; **not** automatically idempotent across runs (docs show `upsert` by unique key). | Register `mod store; pub use store::store;`. Keep `store` idempotent by returning early if products exist (AGENTS §10). Make the `default` seeder delegate to `store` (drop the example `User` creation; no auth in this POC). |
 | **Testing harness** | `src/testing.rs`: `for_testing(CARGO_MANIFEST_DIR).with_envs([... CACHE_STORE=memory, QUEUE_CONNECTION=sync, SESSION_DRIVER=memory, INERTIA_SSR=false ...]).refresh_database()`; reads `.env.testing` or `.env` and environment variables override (confirmed with `DATABASE_URL`). Helpers include `assert_ok`, `assert_redirect`, `assert_redirect_to`, `assert_redirect_to_route`, `assert_redirect_back`, `assert_redirect_back_with_errors`, `assert_invalid`, `assert_valid`, `assert_inertia().component(..).has(..).equals(..).missing(..)`, `assert_head()`, `assert_see`/`assert_dont_see`, `assert_database_has/missing/count/empty`, `with_session(json!({...}))`, `assert_session_has/present/missing/where`, `assert_session_has_input`. | Use `#[laravel::test]` + `laravel::testing::prelude::*`; keep `refresh_database()`; seed the cart via `with_session`; assert DB + session + Inertia page. How to assert an Inertia *flash* message is open item #6. |
-| **Scaffold tests/routes** | Tests are `tests/<resource>.rs`; `tests/welcome.rs` asserts `GET /` ok; `tests/api.rs` asserts `/api/version`. Scaffold ships `example_middleware`. | Phase 2 removes the example welcome handler/page/artwork/test, `routes/api.rs` + `tests/api.rs`, and `example_middleware`, leaving the 8 README web routes + health `/up`. |
+| **Scaffold tests/routes** | Tests are `tests/<resource>.rs`; `tests/welcome.rs` asserted `GET /` ok; `tests/api.rs` asserted `/api/version`. Scaffold shipped `example_middleware`. | Phase 2 removed the example welcome handler/page/artwork/test, `routes/api.rs` + `tests/api.rs`, `example_middleware`, and `routes::api::routes`. `laravel route:list` now shows `/` → `products::index`, `/products/{product}` → `products::show`, `/broadcasting/auth`, `/_workflow/resume`, `/{fallback}`. `/api/version` falls through to the framework's JSON 404; unknown web paths hit the `route.fallback(404)`. Cart/checkout routes are registered in Phases 3–4 with their handlers instead of as dead stubs. |
 | **Frontend stack** | React 19, Inertia React 3.11, Tailwind CSS 4.3 via `@tailwindcss/vite`, Vite Plus (`vp`, `vp check` = fmt + type-aware lint/typecheck), TypeScript strict with `@/*` → `resources/js/*`, `createInertiaApp({ serverHead: true, progress })`. Pages are resolved from `resources/js/pages/<Component>.tsx`. `app.html` currently loads Instrument fonts from `fonts.bunny.net`. | Tokens live in `resources/css/app.css` via `@theme`; **no `tailwind.config.js`**. Remove external font links; self-host fonts under `public/fonts/` (offline-safe). |
 | **Error page** | `HandleInertiaRequests::error_page() -> Some("Error")`; `resources/js/pages/Error.tsx` receives `{ error: { status, message } }`. | 404s render through `Error.tsx`; restyle in Phase 5. |
 
@@ -131,11 +131,32 @@ idempotent `store` seeder, and five local WebP product plates under `public/imag
 | `fake.number(800_i64..=9000_i64)` / `fake.number(1_u32..=50_u32)` | compile and fill `i64` cents / `u32` stock |
 | `ProductFactory::out_of_stock()` / `without_image()` | `self.state(\|row, _\| row.field(...))` compiles as `src/models/product.rs` states; works before `.create()` and `.count(n)` |
 
+### 3.3 Phase 2 verification
+
+Phase 2 replaces the scaffold welcome page with the catalog (`Store/Index`) and product detail (`Store/Show`)
+Inertia pages, removes the scaffold welcome/API examples, and adds the shared layout, money formatter, and
+store types on the frontend.
+
+| Command | Result |
+|---|---|
+| `cargo test` | pass — 19 tests: 8 `tests/models.rs`, 6 `tests/products.rs`, 5 `tests/seeders.rs` |
+| `cargo fmt --check` | pass |
+| `cargo clippy --all-targets -- -D warnings` | pass |
+| `npm run types:check` | pass |
+| `npm run check` | pass (17 files formatted; 9 files linted/typechecked) |
+| `npm run build` | pass (Vite Plus production build; `Store/Index` and `Store/Show` page chunks emitted) |
+| `laravel route:list` | pass — 5 routes (see §2 "Scaffold tests/routes") |
+| `GET /` Inertia page | `assert_inertia().component("Store/Index")`; `products` is an array ordered by ascending `id` (verified with names that sort opposite to creation order), and an empty catalog renders with `products: []` |
+| `GET /products/{product}` | `assert_inertia().component("Store/Show")` with `product.*` props; missing id returns 404 via route-model binding |
+| `.has_count("products", n)` / `.satisfies(path, \|v: T\| ..)` / `.equals(path, val)` / `.missing(path)` | All compile and work on `AssertablePage` |
+| `POST` providers / `Form` component | `@inertiajs/react` `Form` accepts `action`, `method`, `disableWhileProcessing`, and a render-prop `({ processing })`; it compiles under strict `tsc` and `vp check` |
+| `usePage<T>()` flash | `flash` is typed as `Record<string, unknown>`; `typeof flash.toast === "string"` narrows safely |
+
 ## 4. Open items to confirm while building Phases 1–3
 
 Each item from the execution plan §2 is proven by a passing test or command and then recorded in §2 above.
 
-1. **Phase 1 / 2 — query ordering and existence checks.** **Confirmed (Phase 1).** `Product::query().order_by(Product::id).get()`, `.exists()`, `.filter(Product::slug.eq(..)).first_or_fail()`, and `.count()` all compile and work (see §3.2). `OrderItem::query()` uses the same generated builder.
+1. **Phase 1 / 2 — query ordering and existence checks.** **Confirmed (Phase 1 & 2).** `Product::query().order_by(Product::id).get()`, `.exists()`, `.filter(Product::slug.eq(..)).first_or_fail()`, and `.count()` all compile and work (see §3.2). Phase 2 confirmed the ordered `Vec<Product>` serializes into `props! { products }` in that order, and that a `#[model]` route parameter (`show(product: Product)`) resolves or 404s before the handler runs (see §3.3). `OrderItem::query()` uses the same generated builder.
 2. **Phase 1 — integer decode and defaults.** **Confirmed (Phase 1).** `table.integer("stock")` / `table.integer("quantity")` round-trip `u32` (tests set `stock = 40` and read it back; the `stock = 0` seeded row reads back as `0`). `table.big_integer("price_cents")` round-trips `i64` (`5_000_000_000`). `#[default] status: String` on `Order` does return `"pending"` after `create!(Order { .. })` when `status` is omitted, and the `orders.status` column has `DEFAULT 'pending'`.
 3. **Phase 3 — request-aware validation.** Confirm `#[validate(anyone, rules = Self::rules)]` on the cart
    update route compiles with `request.model::<Product>("product")`, and that the error key is `quantity`.

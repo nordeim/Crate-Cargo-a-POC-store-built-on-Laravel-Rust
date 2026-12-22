@@ -11,4 +11,13 @@
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+
+    --color-paper: #f4efe6;
+    --color-paper-deep: #e9e1d2;
+    --color-ink: #1a1815;
+    --color-ink-soft: #4c463c;
+    --color-oxide: #b33a1a;
+    --color-kraft: #d9cdbb;
+    --color-forest: #2f5d3a;
+    --color-crimson: #9b2c1f;
 }
