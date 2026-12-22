@@ -107,3 +107,6 @@ desktop.ini
 
 # --- Local agent settings ---------------------------------------------------
 .claude/settings.local.json
+
+# --- Local rootless toolchain (Rust, Laravel CLI, PostgreSQL) ---------------
+/.toolchain/
