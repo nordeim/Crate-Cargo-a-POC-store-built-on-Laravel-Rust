@@ -111,14 +111,32 @@ Commands run from the repo root with the toolchain exported (results recorded af
 | `laravel migrate` | pass — 4 default migrations ran on the fresh `laravel` DB: `0001_01_01_000000_create_users_table`, `0001_01_01_000001_create_sessions_table`, `0001_01_01_000002_create_cache_table`, `0001_01_01_000003_create_jobs_table` |
 | `laravel route:list` | pass — scaffold routes: `GET\|HEAD /` (`welcome::show`), `GET\|HEAD /api/version`, `POST /broadcasting/auth`, `GET\|POST\|HEAD /_workflow/resume`, `GET\|HEAD /api/{fallback}`, `GET\|HEAD /{fallback}` |
 
+### 3.2 Phase 1 verification
+
+Phase 1 adds the `products`, `orders`, and `order_items` migrations, the matching models and factories, the
+idempotent `store` seeder, and five local WebP product plates under `public/images/products/`.
+
+| Command | Result |
+|---|---|
+| `cargo test` | pass — 15 tests: 8 in `tests/models.rs`, 5 in `tests/seeders.rs`, plus the 2 baseline tests |
+| `cargo fmt --check` | pass |
+| `cargo clippy --all-targets -- -D warnings` | pass |
+| `laravel migrate` | pass — `create_products_table`, `create_orders_table`, `create_order_items_table` ran on the local PG 17 DB |
+| `laravel db:seed store` (twice) | pass — 6 products after both runs; second run reported ~2 ms and changed nothing |
+| `create!([Product { .. }, ..])` | works for an array of new models in the seeder (all 6 rows inserted); `create!` fills `id` and timestamps |
+| `Product::query().order_by(Product::id).get()` | returns `Vec<Product>` ordered ascending by `id` |
+| `Product::query().filter(Product::slug.eq("desk-brush")).first_or_fail()` | returns a single `Product` or fails |
+| `Product::query().exists()` | returns `bool`; used by the seeder's idempotent early return |
+| `fake.unique().slug()` / `fake.unique().name()` | compile and produce distinct values across `count(3)` and repeated factory calls inside one test run |
+| `fake.number(800_i64..=9000_i64)` / `fake.number(1_u32..=50_u32)` | compile and fill `i64` cents / `u32` stock |
+| `ProductFactory::out_of_stock()` / `without_image()` | `self.state(\|row, _\| row.field(...))` compiles as `src/models/product.rs` states; works before `.create()` and `.count(n)` |
+
 ## 4. Open items to confirm while building Phases 1–3
 
 Each item from the execution plan §2 is proven by a passing test or command and then recorded in §2 above.
 
-1. **Phase 1 / 2 — query ordering and existence checks.** Confirm the query-builder method for ordering
-   `Product::query()` / `OrderItem::query()` by ascending `id`, plus `exists()` / `count()`.
-2. **Phase 1 — integer decode and defaults.** Confirm `u32` decode/encode against `table.integer("stock")`
-   and `table.integer("quantity")`, and `#[default]` on `Order.status` (or pass status explicitly at create).
+1. **Phase 1 / 2 — query ordering and existence checks.** **Confirmed (Phase 1).** `Product::query().order_by(Product::id).get()`, `.exists()`, `.filter(Product::slug.eq(..)).first_or_fail()`, and `.count()` all compile and work (see §3.2). `OrderItem::query()` uses the same generated builder.
+2. **Phase 1 — integer decode and defaults.** **Confirmed (Phase 1).** `table.integer("stock")` / `table.integer("quantity")` round-trip `u32` (tests set `stock = 40` and read it back; the `stock = 0` seeded row reads back as `0`). `table.big_integer("price_cents")` round-trips `i64` (`5_000_000_000`). `#[default] status: String` on `Order` does return `"pending"` after `create!(Order { .. })` when `status` is omitted, and the `orders.status` column has `DEFAULT 'pending'`.
 3. **Phase 3 — request-aware validation.** Confirm `#[validate(anyone, rules = Self::rules)]` on the cart
    update route compiles with `request.model::<Product>("product")`, and that the error key is `quantity`.
 4. **Phase 4 — transactions.** Confirm `db::transaction(async |_tx| { ... Ok(Outcome) })` composes with
@@ -132,10 +150,5 @@ Each item from the execution plan §2 is proven by a passing test or command and
 7. **Phase 4 — redirect helper and error flash.** Confirm `redirect!(checkout::show, &order)` compiles and
    matches the route table, and that `inertia::flash("error", "...")?` before `Redirect::back()` /
    `Redirect::to("/cart")` works.
-8. **Phase 4 — snapshot survives product deletion.** Confirm deleting a `Product` with existing
-   `order_items.product_id` nulls the FK (`null_on_delete`) and the order page still renders the snapshot
-   fields.
-9. **Phase 0 — CLI commands in the repo env.** Confirm `laravel migrate`, `laravel db:seed store`,
-   `laravel route:list`, and `laravel key:generate` run against the local PG (5433) in this repo.
-   (`laravel key:generate` exercised in Phase 0; `migrate` and `route:list` exercised in Phase 0 baseline;
-   `db:seed store` arrives with Phase 1.)
+8. **Phase 4 — snapshot survives product deletion.** **Confirmed (Phase 1).** Deleting a `Product` with an existing `order_items.product_id` nulls the FK (`null_on_delete`) and leaves `product_id = None` with the snapshot fields intact. Deleting an `Order` cascades to its `order_items` (`cascade_on_delete`). Tested in `tests/models.rs`; the order page rendering is still Phase 4.
+9. **Phase 0 — CLI commands in the repo env.** **Confirmed (Phase 0/1).** `laravel key:generate` (Phase 0), `laravel migrate`, `laravel route:list`, and `laravel db:seed store` (Phase 1) all run against the local PG on 5433 in this repo. `laravel db:seed store` registers the seeder from its function name and runs the module's `store` fn; the second run is a no-op because the seeder returns early.
