@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::Product;
 
-const CART_KEY: &str = "cart";
+pub(crate) const CART_KEY: &str = "cart";
 
 /// One line stored in the session cart: a product reference and quantity only.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

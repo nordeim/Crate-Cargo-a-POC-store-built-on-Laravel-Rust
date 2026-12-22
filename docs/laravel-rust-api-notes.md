@@ -176,17 +176,38 @@ page with per-line quantity/remove forms and the checkout form.
 | Session assertions | `.with_session(json!({ "cart": [...] }))` round-trips `Vec<CartLine>`; `.assert_session_where("cart", \|lines: Vec<CartLine>\| ...)` and `.assert_session_missing("cart")` compile and work |
 | Frontend controlled quantity inputs | Per-line `<Form>` renders quantity from local state resynced on `item.quantity` changes; one page-level `errors.quantity` summary read via `usePage<CartPageProps>()` with `aria-invalid`/`aria-describedby` on every quantity input |
 
-## 4. Open items to confirm while building Phases 1–3
+### 3.5 Phase 4 verification
+
+Phase 4 adds the transactional checkout (`POST /checkout`), the order confirmation page (`GET /orders/{order}` →
+`Store/Order`), and closes open items 4 and 7. The session cart key is now `pub(crate) cart::CART_KEY`, shared by
+the cart and checkout handlers.
+
+| Command | Result |
+|---|---|
+| `cargo test` | pass — 56 tests: 23 `tests/cart.rs`, 14 `tests/checkout.rs`, 8 `tests/models.rs`, 6 `tests/products.rs`, 5 `tests/seeders.rs` |
+| `cargo fmt --check` | pass |
+| `cargo clippy --all-targets -- -D warnings` | pass |
+| `npm run types:check` | pass |
+| `npm run check` | pass (19 files formatted; 11 files linted/typechecked) |
+| `npm run build` | pass (Vite Plus production build; `Store/Order` page emitted) |
+| `laravel route:list` | pass — 8 store routes: `/`, `/products/{product}`, `/cart`, `POST /cart/items/{product}`, `POST /cart/items/{product}/update`, `POST /cart/items/{product}/remove`, `POST /checkout`, `GET /orders/{order}` |
+| `db::transaction(async \|_tx\| -> laravel::Result<CheckoutOutcome>)` | compiles and returns the enum value (`Placed(Order)` / `Rejected(String)`); all lines are validated live (missing product, zero quantity, above stock) before any write; `create!(Order)` / `create!(OrderItem)` join the transaction via savepoints; the rejection path returns `Ok(CheckoutOutcome::Rejected(..))` and writes nothing (`checkout_creates_nothing_when_a_later_line_is_invalid` proves zero orders/items); DB errors propagate via `?` and roll back |
+| `redirect!(self::show, &order)` | compiles against the route-model-bound `GET /orders/{order}`; `checkout_redirects_to_the_confirmation_page_with_a_flash_toast` asserts the redirect, the cleared session cart, and the `toast` flash on the followed page |
+| `POST /checkout` (invalid input) | empty cart → `Redirect::to("/cart")` + `error` flash + 0 orders; blank name, invalid email, and over-length fields redirect back with the field error, 0 orders, cart unchanged |
+| `POST /checkout` (happy path) | order row has customer fields, live `total_cents`, and `status = "pending"` (omitted in `create!`, filled by `#[default]`); items are snapshots (`product_id = Some(id)`, `unit_price_cents`, `line_total_cents`); a price change between add and checkout is honoured (`checkout_uses_live_prices_when_creating_the_order`) |
+| Rejections keep state | deleted product or over-stock line → `error` flash + redirect `/cart`, cart intact, no order; a second submit after success reports the empty cart; stock is **not** decremented (advisory, per plan) |
+| `GET /orders/{order}` | renders `Store/Order` with `order` + `items` ordered by ascending `id`; persists on reload; deleting the product keeps the snapshot (`product_id` nulled, name/price still shown); missing order → 404 |
+
+## 4. Open items to confirm while building Phases 1–4
 
 Each item from the execution plan §2 is proven by a passing test or command and then recorded in §2 above.
 
 1. **Phase 1 / 2 — query ordering and existence checks.** **Confirmed (Phase 1 & 2).** `Product::query().order_by(Product::id).get()`, `.exists()`, `.filter(Product::slug.eq(..)).first_or_fail()`, and `.count()` all compile and work (see §3.2). Phase 2 confirmed the ordered `Vec<Product>` serializes into `props! { products }` in that order, and that a `#[model]` route parameter (`show(product: Product)`) resolves or 404s before the handler runs (see §3.3). `OrderItem::query()` uses the same generated builder.
 2. **Phase 1 — integer decode and defaults.** **Confirmed (Phase 1).** `table.integer("stock")` / `table.integer("quantity")` round-trip `u32` (tests set `stock = 40` and read it back; the `stock = 0` seeded row reads back as `0`). `table.big_integer("price_cents")` round-trips `i64` (`5_000_000_000`). `#[default] status: String` on `Order` does return `"pending"` after `create!(Order { .. })` when `status` is omitted, and the `orders.status` column has `DEFAULT 'pending'`.
 3. **Phase 3 — request-aware validation.** **Confirmed (Phase 3).** `#[validate(anyone, rules = Self::rules)]` with an inherent `impl UpdateCartItem { async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> }` compiles; `request.model::<Product>("product").await?` resolves the bound product and `rules.field("quantity", [Rule::max_value(product.stock)])` enforces the stock ceiling. `0`, `100`, `-1`, `"abc"`, and above-stock submissions all redirect back with a `quantity` error and leave the session cart unchanged (tests in `tests/cart.rs`; see §3.4).
-4. **Phase 4 — transactions.** Confirm `db::transaction(async |_tx| { ... Ok(Outcome) })` composes with
-   `create!(Order)` / `create!(OrderItem)`, returns the enum value, and writes nothing on the rejection path.
+4. **Phase 4 — transactions.** **Confirmed (Phase 4).** `db::transaction(async |_tx| -> laravel::Result<CheckoutOutcome>)` composes with `create!(Order)` / `create!(OrderItem)` (savepoints inside the transaction), returns the enum value, and the rejection path (`Ok(CheckoutOutcome::Rejected(..))`) writes nothing — `checkout_creates_nothing_when_a_later_line_is_invalid` proves zero orders/items; see §3.5.
 5. **Phase 3 — session cart round-trip.** **Confirmed (Phase 3).** `with_session(json!({ "cart": [{"product_id": id, "quantity": n}] }))` decodes into `Vec<CartLine>` in handlers and tests; `assert_session_where("cart", |lines: Vec<CartLine>| ...)` and `assert_session_missing("cart")` compile and pass. `Session::get::<Vec<CartLine>>("cart").unwrap_or_default()`, `Session::put("cart", &lines)`, and `Session::forget("cart")` (when the cart empties) round-trip correctly; a `Session` clone in the shared lazy prop sees handler mutations.
 6. **Phase 3 — Inertia flash assertions.** **Confirmed (Phase 3).** `AssertablePage` exposes `.flash(path, expected)`. Chain `.from(path)` → `.follow_redirects()` → `.await` → `.assert_ok().assert_inertia().component("Store/...").flash("toast" | "error", "message")` to follow the redirect and inspect the rendered page's `flash` field; used for add/sold-out/ceiling/absent-line flashes in `tests/cart.rs`.
-7. **Phase 4 — redirect helper and error flash.** Partially confirmed (Phase 3): `inertia::flash("error", "...")?` followed by `Ok(Redirect::back())` works and is asserted via the flash helper above. `redirect!(checkout::show, &order)` remains to be confirmed in Phase 4.
-8. **Phase 4 — snapshot survives product deletion.** **Confirmed (Phase 1).** Deleting a `Product` with an existing `order_items.product_id` nulls the FK (`null_on_delete`) and leaves `product_id = None` with the snapshot fields intact. Deleting an `Order` cascades to its `order_items` (`cascade_on_delete`). Tested in `tests/models.rs`; the order page rendering is still Phase 4.
+7. **Phase 4 — redirect helper and error flash.** **Confirmed (Phase 4).** `inertia::flash("error", "...")?` + `Ok(Redirect::back())` (Phase 3) and `inertia::flash("error", msg)?` + `Ok(Redirect::to("/cart"))` for checkout rejections both work and are flash-asserted. `redirect!(self::show, &order)` compiles against the route-model-bound `GET /orders/{order}` and is asserted in `tests/checkout.rs`; see §3.5.
+8. **Phase 4 — snapshot survives product deletion.** **Confirmed (Phase 1).** Deleting a `Product` with an existing `order_items.product_id` nulls the FK (`null_on_delete`) and leaves `product_id = None` with the snapshot fields intact. Deleting an `Order` cascades to its `order_items` (`cascade_on_delete`). Tested in `tests/models.rs`; the order page rendering was confirmed in Phase 4 (`order_confirmation_keeps_the_item_snapshot_after_the_product_is_deleted`; see §3.5).
 9. **Phase 0 — CLI commands in the repo env.** **Confirmed (Phase 0/1).** `laravel key:generate` (Phase 0), `laravel migrate`, `laravel route:list`, and `laravel db:seed store` (Phase 1) all run against the local PG on 5433 in this repo. `laravel db:seed store` registers the seeder from its function name and runs the module's `store` fn; the second run is a no-op because the seeder returns early.
