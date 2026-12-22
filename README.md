@@ -131,19 +131,29 @@ Then overlay the application files described in [Project structure](#project-str
 
 ---
 
-## Environment
+## Environment Variables
 
-Most settings live in `.env`. The important values for this POC are:
+Most settings live in `.env`. Copy `.env.example` to `.env` and set `APP_KEY` via `laravel key:generate`. Variables are grouped by purpose below; only the Database and Session groups are required for this POC.
 
-```dotenv
-APP_NAME="Crate & Cargo"
-APP_ENV=local
-APP_KEY=
-APP_URL=http://localhost:8000
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `APP_NAME` | Yes | `"Crate & Cargo"` | Application display name |
+| `APP_ENV` | Yes | `local` | Application environment |
+| `APP_KEY` | Yes | *(generated)* | Application encryption key (`laravel key:generate`) |
+| `APP_URL` | Yes | `http://localhost:8000` | Base URL for the app |
+| `DB_CONNECTION` | Yes | `postgres` | Database driver (`postgres` or `sqlite`) |
+| `DATABASE_URL` | Yes | `postgres://postgres@127.0.0.1/laravel` | Database connection string |
+| `SESSION_DRIVER` | No | `database` | Cart session storage driver |
+| `SESSION_LIFETIME` | No | `120` | Session lifetime in minutes |
+| `CACHE_STORE` | No | `database` | Cache store driver |
+| `QUEUE_CONNECTION` | No | `database` | Queue connection driver |
+| `INERTIA_SSR` | No | `false` | Enable server-side rendering |
 
-DB_CONNECTION=postgres
-DATABASE_URL=postgres://postgres@127.0.0.1/laravel
-```
+See `.env.example` for the full commented template, including optional Redis, mail, broadcasting, and AWS/SQS blocks that this POC does not use.
+
+**Local setup note:** This repo's project-local PostgreSQL runs on port `5433`, so local development uses `DATABASE_URL=postgres://postgres@127.0.0.1:5433/laravel`. `.env.example` keeps the default portless URL for normal setups; override it in your local `.env` (never committed).
+
+Do not commit `.env`; it holds your application key and database credentials.
 
 ### Database driver
 
@@ -283,7 +293,40 @@ crate-and-cargo/
                 └── Order.tsx
 ```
 
-For the full scaffold layout — including `build.rs`, `vite.config.ts`, `resources/views/app.html`, and the `bootstrap/ssr/` output — see the official directory structure documentation.
+## Design System
+
+The storefront uses a bespoke **"Field Goods / cargo manifest"** design direction — warm bone-paper ground, ink type, oxide-red accent, kraft muted tones, hard offset "stamp" shadows, and an asymmetric editorial grid. Tailwind CSS v4 is configured in CSS via `@theme` in `resources/css/app.css`; there is **no `tailwind.config.js`**.
+
+### Color tokens
+
+| Token | Hex | Usage |
+|---|---|---|
+| `--color-paper` | `#f4efe6` | Ground / page background |
+| `--color-paper-deep` | `#e9e1d2` | Elevated surfaces |
+| `--color-ink` | `#1a1815` | Primary text, rules, shadows |
+| `--color-ink-soft` | `#4c463c` | Secondary text |
+| `--color-oxide` | `#b33a1a` | Accent, progress bar |
+| `--color-kraft` | `#d9cdbb` | Muted surfaces |
+| `--color-forest` | `#2f5d3a` | Success |
+| `--color-crimson` | `#9b2c1f` | Error |
+
+### Shadow tokens
+
+| Token | Value | Usage |
+|---|---|---|
+| `--shadow-hard` | `4px 4px 0 var(--color-ink)` | Stamp shadow on cards/entries |
+| `--shadow-hard-lg` | `6px 6px 0 var(--color-ink)` | Larger stamp shadow |
+
+### Typography
+
+| Face | Usage | Fallback stack |
+|---|---|---|
+| Instrument Serif (self-hosted, woff2, OFL) | Display headings | `ui-serif, Georgia, 'Times New Roman', serif` |
+| Archivo (self-hosted, woff2, OFL) | Body text | `ui-sans-serif, system-ui, sans-serif` |
+| System mono | Manifest labels | `ui-monospace, 'SFMono-Regular', 'Menlo', 'Consolas', 'Liberation Mono', monospace` |
+
+Fonts are self-hosted under `public/fonts/` with license files (`public/fonts/OFL-*.txt`); there are no runtime external font requests. Vite Plus scans `resources/js` for used Tailwind classes and ignores `src/`, `storage/`, `target/`, `skills/`, `docs/`, `.agent/`, `.agents/`, `.toolchain/`.
+
 
 ---
 
@@ -301,9 +344,44 @@ After `laravel dev` starts:
 - [ ] The cart is empty after checkout.
 - [ ] A product with `stock = 0` shows “Sold out” and cannot be added.
 
----
+## Testing
 
-## Limitations
+This POC uses a test-driven workflow (RED → GREEN → REFACTOR). Every behaviour change has a test that fails without it.
+
+### Commands
+
+Run from the repository root with the rootless toolchain exported (see Appendix A):
+
+| Command | Purpose |
+|---|---|
+| `cargo test` | Full backend integration test suite |
+| `cargo test cart` / `cargo test checkout` | Filter to a single test module |
+| `cargo fmt --check` | Rust formatting check |
+| `cargo clippy --all-targets -- -D warnings` | Rust lint (deny warnings) |
+| `npm run types:check` | TypeScript type check (`tsc --noEmit`) |
+| `npm run check` | Vite Plus fmt + type-aware lint + typecheck |
+| `npm run build` | Build frontend assets |
+
+### Test suite inventory
+
+| Module | Tests | What it covers |
+|---|---|---|
+| `tests/cart.rs` | 23 | Add/update/remove, stock ceiling, sold-out block, session cart, lazy `cartCount` |
+| `tests/checkout.rs` | 14 | Empty cart, validation errors, transactional order creation, snapshot items, live pricing, rejection paths |
+| `tests/models.rs` | 8 | Model/factory behaviour, schema conformance |
+| `tests/products.rs` | 6 | Catalog ordering, empty state, 404, sold-out, no-image product |
+| `tests/seeders.rs` | 5 | Idempotent seeder, sold-out + no-image products, local image paths |
+
+Total: **56 tests**, all passing on `main`.
+
+### Prerequisites
+
+Tests require a running PostgreSQL server. Local development uses the project-local PG on `127.0.0.1:5433` (trust auth, database `laravel`). Set `DATABASE_URL=postgres://postgres@127.0.0.1:5433/laravel` before running `cargo test`. CI uses `postgres:17-alpine` as a service container.
+
+### Isolation
+
+`src/testing.rs` enables `refresh_database()`; every test runs in a rolled-back transaction on an isolated database copy. Tests create records inline with factories and never hardcode auto-increment IDs.
+
 
 This is a POC. The following are **known and intentional**:
 
@@ -314,6 +392,17 @@ This is a POC. The following are **known and intentional**:
 - **No order history or email receipts.** The confirmation page is the only post-checkout view.
 - **Beta API surface.** Laravel Rust is in beta, and releases before 1.0 may include breaking changes to APIs and configuration. The `#[laravel::input]` macro shape and route-model-binding signatures are the most likely points of drift.
 - **Automated tests exist.** A `#[laravel::test]` feature suite covers cart, checkout, models, products, and seeders (56 tests across `tests/cart.rs`, `tests/checkout.rs`, `tests/models.rs`, `tests/products.rs`, `tests/seeders.rs`).
+
+## Troubleshooting
+
+| Issue | Solution |
+|---|---|
+| `rustc` too old (system Rust 1.84, need ≥1.99) | Use the rootless toolchain under `.toolchain/`: export `RUSTUP_HOME="$PWD/.toolchain/rustup" CARGO_HOME="$PWD/.toolchain/cargo" PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH"` |
+| PostgreSQL on port 5432 requires an unknown password | Use the project-local PG on `127.0.0.1:5433` (trust auth). Set `DATABASE_URL=postgres://postgres@127.0.0.1:5433/laravel` for local runs. |
+| Mobile nav gap differs between engines | Tailwind v4 rewrites `space-y-*` to `:where(...)` with zero specificity, so a child's `mt-*` wins. Avoid combining `space-y-*` containers with explicit `mt-*`/`mb-*` children. |
+| `shadow-sm` renders heavier than expected | Tailwind v4 shifted shadow token values. Avoid `shadow-sm` or pin `--shadow-sm` in `resources/css/app.css`. |
+| `npm run check:fix` rewrites unrelated files | `vite.config.ts` ignores `skills/`, `docs/`, `.agent/`, `.agents/`, `.toolchain/`. Run targeted `npx vp check --fix <files>` instead of repo-wide `check:fix`. |
+
 
 ---
 
@@ -329,9 +418,23 @@ This is a POC. The following are **known and intentional**:
 - [ ] SSR build and SEO metadata using `laravel::head`
 - [x] CI workflow running `cargo check`, `cargo test`, and `npm run check`
 
----
+## Project Status
 
-## Contributing
+All Tier A phases (0–7) are complete and committed on `main`. Phase tracking:
+
+| Phase | Deliverable | Status |
+|---|---|---|
+| 0 | Scaffold import + API notes + baseline | ✅ Complete |
+| 1 | Data layer: migrations, models, factories, seeder, images | ✅ Complete |
+| 2 | Storefront read paths: catalog, product pages, scaffold removal | ✅ Complete |
+| 3 | Session cart: live-resolved, stock-aware | ✅ Complete |
+| 4 | Checkout & order confirmation: transactional | ✅ Complete |
+| 5 | Frontend design system & UX: Field Goods / cargo manifest | ✅ Complete |
+| 6 | Quality gates & CI: toolchain 1.99, PG 17-alpine | ✅ Complete |
+| 7 | Documentation reconciliation: README, AGENTS, plan.md | ✅ Complete |
+
+Optional tiers B (search/SSR/SEO/opaque IDs) and C (auth/stock reservation/admin/payments) are not started and are separate plans.
+
 
 This POC exists to evaluate the stack, so issues and small pull requests are welcome, especially ones that:
 
