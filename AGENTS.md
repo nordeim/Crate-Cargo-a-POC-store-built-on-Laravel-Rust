@@ -398,7 +398,7 @@ These are intentional. Do not "fix" them as part of an unrelated change; propose
 - **No stock reservation.** See §10.
 - **No admin CRUD.** Products are managed by editing the seeder.
 - **No order history or email receipts.**
-- **No automated test suite yet** in the initial POC; adding `#[laravel::test]` coverage is the first contribution expected.
+- **Automated tests exist.** A `#[laravel::test]` feature suite covers cart, checkout, models, products, and seeders (56 tests across `tests/cart.rs`, `tests/checkout.rs`, `tests/models.rs`, `tests/products.rs`, `tests/seeders.rs`).
 - **Beta API surface.** Laravel Rust is `0.x`; releases before 1.0 may include breaking changes to APIs and configuration. The highest-risk surfaces in this repo are `#[laravel::input]`, route-model-binding handler signatures, Inertia prop serialization, and the test assertion API. **When an API does not compile, read the installed docs; do not "fix" it by reverting to a PHP pattern.**
 - **No Blade, Livewire, or Filament in the beta.** Do not introduce them.
 - **Forward-only migrations.** There is no down-migration path to rely on.
@@ -493,6 +493,7 @@ These facts come from the generated Laravel Rust `0.4.0` scaffold and apply to a
 - `database/schema/` — schema dump location (`.gitkeep`).
 - `database/seeders/` — seeders registered and re-exported from `database/seeders/mod.rs`.
 - `resources/js/pages/` — Inertia React page components.
+- `resources/js/types/` — shared page types (`store.ts`: Product, CartLine, Order, OrderItem, CartItem, FlashMessages, SharedProps).
 - `resources/views/app.html` — HTML shell loaded by Inertia.
 - `public/` — static assets (`favicon.ico`, `robots.txt`, later local images/fonts).
 - `tests/` — feature and direct component tests (`#[laravel::test]`).

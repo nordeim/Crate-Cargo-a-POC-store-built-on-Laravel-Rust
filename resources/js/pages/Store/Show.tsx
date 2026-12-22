@@ -24,7 +24,7 @@ export default function Show({ product }: Props) {
             </Link>
 
             <article className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start lg:gap-12">
-                <div className="border-2 border-ink bg-kraft shadow-[6px_6px_0_var(--color-ink)]">
+                <div className="border-2 border-ink bg-kraft shadow-hard-lg">
                     <div className="aspect-[4/3] overflow-hidden">
                         {product.image_url ? (
                             <img src={product.image_url} alt={product.name} className="h-full w-full object-cover" />

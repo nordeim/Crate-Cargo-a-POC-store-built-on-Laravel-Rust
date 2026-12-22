@@ -32,7 +32,7 @@ function CartLineRow({ item, quantityError }: CartLineRowProps) {
     const productHref = `/products/${item.product_id}`;
 
     return (
-        <li className="border-2 border-ink bg-paper shadow-[4px_4px_0_var(--color-ink)]">
+        <li className="border-2 border-ink bg-paper shadow-hard">
             <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:gap-5 sm:p-5">
                 <Link
                     href={productHref}
@@ -201,7 +201,7 @@ export default function Cart({ cart, subtotal }: CartProps) {
 
                     <aside
                         aria-labelledby="checkout-heading"
-                        className="border-2 border-ink bg-paper-deep/60 shadow-[6px_6px_0_var(--color-ink)]"
+                        className="border-2 border-ink bg-paper-deep/60 shadow-hard-lg"
                     >
                         <div className="border-b-2 border-ink bg-ink px-5 py-3 text-paper">
                             <h2 id="checkout-heading" className="font-mono text-[11px] uppercase tracking-[0.22em]">

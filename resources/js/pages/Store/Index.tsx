@@ -75,7 +75,7 @@ export default function Index({ products }: Props) {
 
                             return (
                                 <li key={product.id}>
-                                    <article className="group flex h-full flex-col border-2 border-ink bg-paper shadow-[4px_4px_0_var(--color-ink)] transition-transform duration-150 motion-safe:hover:-translate-x-0.5 motion-safe:hover:-translate-y-0.5">
+                                    <article className="group flex h-full flex-col border-2 border-ink bg-paper shadow-hard transition-transform duration-150 motion-safe:hover:-translate-x-0.5 motion-safe:hover:-translate-y-0.5">
                                         <Link
                                             href={`/products/${product.id}`}
                                             className="relative block aspect-[4/3] overflow-hidden border-b-2 border-ink bg-kraft focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-oxide"

@@ -32,7 +32,7 @@ export default function OrderConfirmation({ order, items }: OrderProps) {
             <div className="mt-8 grid gap-8 sm:mt-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-10">
                 <aside
                     aria-labelledby="order-summary-heading"
-                    className="border-2 border-ink bg-paper-deep/60 shadow-[6px_6px_0_var(--color-ink)]"
+                    className="border-2 border-ink bg-paper-deep/60 shadow-hard-lg"
                 >
                     <div className="border-b-2 border-ink bg-ink px-5 py-3 text-paper">
                         <h2 id="order-summary-heading" className="font-mono text-[11px] uppercase tracking-[0.22em]">
@@ -92,7 +92,7 @@ export default function OrderConfirmation({ order, items }: OrderProps) {
                             {items.map((item) => (
                                 <li
                                     key={item.id}
-                                    className="border-2 border-ink bg-paper p-4 shadow-[4px_4px_0_var(--color-ink)] sm:p-5"
+                                    className="border-2 border-ink bg-paper p-4 shadow-hard sm:p-5"
                                 >
                                     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                                         <h3 className="font-serif text-2xl leading-tight">{item.product_name}</h3>

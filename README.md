@@ -21,7 +21,7 @@ The POC exercises the parts of the framework that matter for a real store before
 - Typed models and compile-time-checked queries
 - Inertia page rendering with no REST or GraphQL API
 - Server-side session state for the cart
-- Typed request validation with 422 errors returned to Inertia form helpers
+- Typed request validation; Inertia/browser validation failures redirect back with field errors (not 422; 422 is JSON-only)
 - Forward-only migrations and a seeded catalog
 - Order and order-item persistence
 
@@ -233,7 +233,7 @@ All routes are web routes. They automatically receive sessions, encrypted cookie
 | POST | `/checkout` | `store::checkout::store` | — | Create order and items, redirect to confirmation |
 | GET | `/orders/{order}` | `store::checkout::show` | `Store/Order` | Order confirmation |
 
-Cart mutations use `Redirect::back()` with an Inertia flash toast. Checkout validation failures return field-level errors to the Inertia form helpers.
+Cart mutations use `Redirect::back()` with an Inertia flash toast. Checkout validation failures redirect back with field-level errors attached.
 
 ---
 
@@ -294,7 +294,7 @@ After `laravel dev` starts:
 - [ ] `cargo check` passes before the dev server is started.
 - [ ] `GET /` renders the seeded products.
 - [ ] “Add to cart” updates the cart without a full page reload.
-- [ ] Updating cart quantity to `0` or `100` returns a 422 and shows a field error.
+- [ ] Updating cart quantity to `0`, `100`, or above live stock redirects back with a field error (cart unchanged).
 - [ ] Checkout with a blank name or email returns validation errors under the fields.
 - [ ] A valid checkout redirects to `/orders/{id}` and shows the order and line items.
 - [ ] Refreshing `/orders/{id}` still works; the order is in the database.
@@ -313,7 +313,7 @@ This is a POC. The following are **known and intentional**:
 - **No admin CRUD.** Products are managed by editing the seeder and re-running it.
 - **No order history or email receipts.** The confirmation page is the only post-checkout view.
 - **Beta API surface.** Laravel Rust is in beta, and releases before 1.0 may include breaking changes to APIs and configuration. The `#[laravel::input]` macro shape and route-model-binding signatures are the most likely points of drift.
-- **No automated tests yet.** The verification checklist is manual. A `#[laravel::test]` suite is a good first contribution.
+- **Automated tests exist.** A `#[laravel::test]` feature suite covers cart, checkout, models, products, and seeders (56 tests across `tests/cart.rs`, `tests/checkout.rs`, `tests/models.rs`, `tests/products.rs`, `tests/seeders.rs`).
 
 ---
 
@@ -365,11 +365,15 @@ MIT. See `LICENSE` for the full text.
 
 ---
 
-## What to adjust before the first commit
+## What remains
 
-1. **Replace `<your-org>`** in the clone URL with the real repository path.
-2. **Confirm the seeder command** — if your `database/seeders/mod.rs` registers the seeder under a different name, change `laravel db:seed store` in both the Quick Start and Database sections.
-3. **Add `LICENSE`** or remove the MIT claims and badge.
-4. **Pin the framework version** — add a line like “Tested against Laravel Rust `0.4.0`” under the Status callout, and keep it current as the beta moves.
-5. **Add a screenshot** once the UI is stable, replacing the absence of an image in the top section with a `![Crate & Cargo storefront](docs/screenshot.png)` line.
-6. **Reconcile the route table** against `src/routes/web.rs` if any handler names change during API-drift fixes.
+These items are tracked for the next work session:
+
+1. **Replace `<your-org>`** in the clone URL (L97) with the real repository path.
+2. **Add `docs/screenshot.png`** once the UI is stable, then reference it in the top section with `![Crate & Cargo storefront](docs/screenshot.png)`.
+
+Already done in prior commits:
+- Seeder command confirmed (`laravel db:seed store`).
+- `LICENSE.md` added (MIT, project-owner copyright).
+- Framework version pinned: Laravel Rust `0.4.0`, Rust 1.99 (`laravel-rust = "0.4"`).
+- Route table reconciled with `src/routes/web.rs` (all 8 store routes registered).
