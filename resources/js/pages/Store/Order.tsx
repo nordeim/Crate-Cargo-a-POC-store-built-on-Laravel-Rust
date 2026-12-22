@@ -90,10 +90,7 @@ export default function OrderConfirmation({ order, items }: OrderProps) {
                     ) : (
                         <ul className="flex flex-col gap-3">
                             {items.map((item) => (
-                                <li
-                                    key={item.id}
-                                    className="border-2 border-ink bg-paper p-4 shadow-hard sm:p-5"
-                                >
+                                <li key={item.id} className="border-2 border-ink bg-paper p-4 shadow-hard sm:p-5">
                                     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                                         <h3 className="font-serif text-2xl leading-tight">{item.product_name}</h3>
                                         <p className="font-mono text-sm">{formatMoney(item.line_total_cents)}</p>
