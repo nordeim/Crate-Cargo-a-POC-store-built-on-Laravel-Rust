@@ -1,11 +1,7 @@
 # Crate & Cargo — Enhanced Codebase Execution Plan (v2)
 
-> **Status: proposal awaiting approval.** Nothing in this plan has been implemented in the repository.
-> v2 supersedes v1 and is written **after** generating a real scaffold, compiling it, and running the
-> baseline checks against the bundled `laravel-rust 0.4.0` docs and source.
->
-> Companion documents: `README.md` (product contract), `plan.md` (original draft POC overlay),
-> `tech-stack-info.md` (feasibility research), `AGENTS.md` (working agreement).
+> **Status: implemented (all phases 0–7 complete).** v2 was written after generating and verifying a real Laravel Rust `0.4.0` scaffold. All phases have been implemented and committed on `main`; see the phase commit ledger below.
+> Companion documents: `README.md` (product contract), `plan.md` (original draft POC overlay — superseded), `tech-stack-info.md` (feasibility research), `AGENTS.md` (working agreement).
 
 ---
 

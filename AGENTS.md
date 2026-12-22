@@ -205,38 +205,83 @@ Definition of done for a code change:
 
 ```text
 src/
+├── app.rs                    # Application::configure(), migrations, routing, middleware
+├── lib.rs                    # mounts seeders module
+├── main.rs                   # entry point (mimalloc)
 ├── routes/
-│   └── web.rs                    # Web route table; every route gets sessions + Inertia
+│   └── web.rs                # Web route table; every route gets sessions + Inertia
 ├── http/
+│   ├── mod.rs
+│   ├── middleware/
+│   │   ├── mod.rs
+│   │   └── handle_inertia_requests.rs  # shared props (name + lazy cartCount)
 │   └── handlers/
 │       ├── mod.rs
 │       └── store/
-│           ├── mod.rs
-│           ├── products.rs       # index, show
-│           ├── cart.rs           # show, add, update, remove
-│           └── checkout.rs       # store, show
-└── models/
-    ├── mod.rs
-    ├── product.rs                # #[model] Product
-    ├── order.rs                  # #[model] Order
-    └── order_item.rs             # #[model] OrderItem
+│           ├── mod.rs        # pub mod products; pub mod cart; pub mod checkout
+│           ├── products.rs   # index, show
+│           ├── cart.rs       # show, add, update, remove (CartLine, CartItem)
+│           └── checkout.rs   # store, show (transactional)
+├── models/
+│   ├── mod.rs
+│   ├── product.rs            # #[model] Product + #[factory(Product)] beside it
+│   ├── order.rs              # #[model] Order (#[default] status "pending")
+│   └── order_item.rs         # #[model] OrderItem (snapshot fields)
+├── testing.rs                # test harness (refresh_database()); keep intact
+├── config/                   # mod, cors, database, services
+├── console/                  # mod, inspire
+├── events/                   # mod
+└── listeners/                # mod
 
 database/
-├── migrations/                   # forward-only; compiled into the binary
+├── migrations/               # forward-only; compiled into the binary
+│   ├── ..._create_users_table.rs
+│   ├── ..._create_sessions_table.rs
+│   ├── ..._create_cache_table.rs
+│   ├── ..._create_jobs_table.rs
+│   ├── ..._create_products_table.rs
+│   ├── ..._create_orders_table.rs
+│   └── ..._create_order_items_table.rs
+├── schema/                   # schema dump (.gitkeep)
 └── seeders/
-    ├── mod.rs
-    └── store.rs                  # #[seeder] store, idempotent
+    ├── mod.rs                # mod store; pub use store::store; database() delegates to store()
+    └── store.rs              # #[seeder(store, without_events)] idempotent catalogue seeder
 
 resources/js/
-├── components/StoreLayout.tsx    # header, flash toast/error, layout
-├── lib/money.ts                  # cents → USD formatter
-└── pages/Store/
-    ├── Index.tsx
-    ├── Show.tsx
-    ├── Cart.tsx
-    └── Order.tsx
+├── app.tsx                   # createInertiaApp, serverHead, progress bar
+├── components/
+│   ├── StoreLayout.tsx       # header, flash toast/error, layout, skip link
+│   └── AddToCartForm.tsx
+├── lib/
+│   └── money.ts              # cents → USD formatter
+├── pages/
+│   ├── Error.tsx             # error page (receives { error: { status, message } })
+│   └── Store/
+│       ├── Index.tsx         # catalog grid, sold-out stamps, empty state
+│       ├── Show.tsx          # product detail, add-to-cart
+│       ├── Cart.tsx          # cart lines, quantity forms, checkout form
+│       └── Order.tsx         # order confirmation, snapshot lines
+└── types/
+    └── store.ts              # shared types: Product, CartLine, CartItem, Order, OrderItem, FlashMessages, SharedProps
 
-tests/                            # feature tests, organised by resource
+resources/views/
+└── app.html                  # HTML shell loaded by Inertia (vite_react_refresh, vite, inertia_head, inertia)
+
+resources/css/
+└── app.css                   # Tailwind v4 @import + @theme (no tailwind.config.js)
+
+public/
+├── fonts/                    # self-hosted woff2 + OFL license files
+├── images/products/          # local WebP product plates
+├── build/                    # Vite Plus output (gitignored)
+├── favicon.ico
+└── robots.txt
+
+tests/                        # feature tests, organised by resource (cart, checkout, models, products, seeders)
+
+.github/
+└── workflows/
+    └── ci.yml                # fmt + clippy + test (rust), types:check + check + build (frontend)
 ```
 
 Layer rules:
@@ -258,8 +303,14 @@ Layer rules:
 pub fn routes(route: &mut Router) {
     route.get("/", products::index);
     route.get("/products/{product}", products::show);
+    route.get("/cart", cart::show);
     route.post("/cart/items/{product}", cart::add);
+    route.post("/cart/items/{product}/update", cart::update);
+    route.post("/cart/items/{product}/remove", cart::remove);
     route.post("/checkout", checkout::store);
+    route.get("/orders/{order}", checkout::show);
+
+    route.fallback(async || laravel::abort(404));
 }
 ```
 

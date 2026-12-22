@@ -220,7 +220,7 @@ Exact production instructions should follow the version-matched Laravel Rust doc
 
 ## Routes and pages
 
-All routes are web routes. They automatically receive sessions, encrypted cookies, CSRF protection, and Inertia.
+All routes are web routes. They automatically receive sessions, encrypted cookies, CSRF protection, and Inertia. The framework also provides a `GET /up` health check; the scaffold's `/api/version` example was removed in Phase 2.
 
 | Method | URI | Handler | Inertia page | Behavior |
 |---|---|---|---|---|
@@ -325,9 +325,9 @@ This is a POC. The following are **known and intentional**:
 - [ ] Payment provider integration
 - [ ] Order history for signed-in customers
 - [ ] Email receipt via Laravel Rust notifications
-- [ ] Feature tests with `#[laravel::test]`
+- [x] Feature tests with `#[laravel::test]`
 - [ ] SSR build and SEO metadata using `laravel::head`
-- [ ] CI workflow running `cargo check`, `cargo test`, and `npm run check`
+- [x] CI workflow running `cargo check`, `cargo test`, and `npm run check`
 
 ---
 

@@ -1,3 +1,13 @@
+# HISTORICAL DRAFT — Superseded by `execution-plan.md`
+
+This file (`plan.md`) contains the original 1,128-line draft POC plan with code sketches and defect findings (C1–C26, D1–D9). It is **not** the active implementation plan.
+
+The active, approved plan is `execution-plan.md` (v2), which was written after generating and verifying a real Laravel Rust `0.4.0` scaffold. All phases 0–7 of that plan are implemented and committed on `main`.
+
+This file is retained for reference only. Do not implement from it; use `execution-plan.md` instead.
+
+---
+
 ## POC design: “Crate & Cargo” simple store
 
 I’m treating this as a **fresh `laravel new --rust` application plus an overlay of application files**, not a replacement for Laravel’s starter. The POC deliberately avoids authentication and payments so the stack’s core value can be tested: **typed Rust models, Inertia pages without an API, sessions, validation, migrations, seeding, and a compiled Rust binary**.
