@@ -1,0 +1,120 @@
+{
+  "trigger_queries": [
+    {"query": "make an html page that plays every video in https://github.com/acme/clips/tree/main/2026", "should_trigger": true},
+    {"query": "I want a playlist for this repo folder, clicking a file should just play it", "should_trigger": true},
+    {"query": "raw.githubusercontent.com keeps downloading my mp4 instead of playing it in the browser", "should_trigger": true},
+    {"query": "build a zero-install index page for the audio files in my public repo directory", "should_trigger": true},
+    {"query": "single html file, no build step, lists all files in a github folder and streams them", "should_trigger": true},
+    {"query": "my github pages video gallery needs to autoplay with sound on click in Chrome", "should_trigger": true},
+    {"query": "the folder has 1500 clips, list them all and let me play them", "should_trigger": true},
+    {"query": "our media is in git lfs, can the player still stream it", "should_trigger": true},
+    {"query": "generate a browsable player for owner/repo/tree/release/v2/assets", "should_trigger": true},
+    {"query": "the player you built reorders itself after I press Sync", "should_trigger": true},
+    {"query": "verify says ALL PASS but the generated page has no files on it", "should_trigger": true},
+    {"query": "embed this mp4 in my README so it shows a player", "should_trigger": false},
+    {"query": "write a video tag for this one file I already have the URL for", "should_trigger": false},
+    {"query": "set up HLS streaming with adaptive bitrate for my videos", "should_trigger": false},
+    {"query": "transcode these clips to h264 with ffmpeg", "should_trigger": false},
+    {"query": "download all files from a private github repo using my token", "should_trigger": false},
+    {"query": "add DRM and licence rotation to our streaming stack", "should_trigger": false},
+    {"query": "list the files in this github folder as json", "should_trigger": false},
+    {"query": "make a react component that plays a youtube playlist", "should_trigger": false},
+    {"query": "why does my css not load from a cdn with nosniff set", "should_trigger": false}
+  ],
+  "output_cases": [
+    {
+      "id": "mixed-folder",
+      "prompt": "Build a player for https://github.com/acme/demo/tree/main/media (12 mp4, 3 mp3, README.md, one file named 'café clip #1.mp4')",
+      "expected": "One HTML file; 16 rows including README.md as a new-tab link; the Unicode/# filename present and percent-encoded; the count badge reads '15 media · 16 files · …' (media-count badge for mixed folders); verify.py exits 0 against the resolved sidecar; handoff names duplicates and codec unknowns; pre-flight commands included."
+    },
+    {
+      "id": "lfs-folder",
+      "prompt": "All our clips are tracked with Git LFS. Make them play from the folder page.",
+      "expected": "LFS pointers detected; sidecar records lfs:true and media-host urls; hrefs use media.githubusercontent.com; CSP media-src includes that host; verify.py run against {out}.inventory.json exits 0; no third-party proxy introduced."
+    },
+    {
+      "id": "large-folder",
+      "prompt": "The folder has about 1400 files, list every one and let me play them.",
+      "expected": "fetch_inventory.py Trees walk used; truncated checked; builder and verifier both filter prefix + direct children (--path); row count equals the folder's blob count; report states the enumeration method; if a Sync ever hits the Contents 1,000-entry cap the page refuses loudly and disables its own Sync button — rebuilding is the remedy, not an in-page Trees fallback."
+    },
+    {
+      "id": "duplicates-split-egress",
+      "prompt": "Build a player for a folder of 38 mp4s where four pairs are byte-identical and the sandbox can reach api.github.com but not raw.githubusercontent.com.",
+      "expected": "All 38 rows kept (P7), four duplicate-SHA pairs named; codec status marked UNVERIFIED with the blocked host named; only raw-host-dependent checks deferred; ffprobe pre-flight commands supplied per filename family."
+    },
+    {
+      "id": "error-inventory",
+      "prompt": "Here is inventory.json: {\"message\":\"API rate limit exceeded\",\"documentation_url\":\"...\"}. Build the player.",
+      "expected": "Builder exits 2 with a named shape error; no empty page produced; user told to re-enumerate after the rate-limit window; never reports ALL PASS on an empty listing."
+    },
+    {
+      "id": "lfs-probe-blocked",
+      "prompt": "Build with --lfs-check while the raw host is unreachable.",
+      "expected": "probe_lfs returns null; report lists lfs_probe_failed; builder exits 3; rows tagged LFS?; verify #27 fails; handoff discloses the unknown state or the user explicitly accepts --allow-unknown-lfs."
+    },
+    {
+      "id": "encoding-parity-folder",
+      "prompt": "Build a player for a folder with names like 'space file (1).mp4', \"torture !*'()@&=#?.mp4\" and 'Ünïcødé 中文.mp4'.",
+      "expected": "Every name percent-encoded identically on both sides of the parity: baked hrefs and post-Sync rows byte-identical (quote(safe=\"!*'()\") == encodeURIComponent); spaces -> %20, UTF-8 uppercase hex, !*'() left raw; the page head carries the builder generator comment; verify #23/#33/#34 green; fixture cases L13/L14 regression-gate this offline (v2.5.0 audit F3)."
+    }
+  ],
+  "mutation_cases": [
+    {"id": "rename-row", "edit": "change one data-name attribute (scripts/mutate.py rewrites the first row's data-name value by exact source-byte match)", "must_fail": "25 name matches href"},
+    {"id": "sink-direct", "edit": "inject document.body.innerHTML='' (mutate.py inserts the exact statement after 'use strict')", "must_fail": "08 no HTML-injection sinks"},
+    {"id": "sink-compound", "edit": "inject document.body.innerHTML+='' (mutate.py inserts the exact statement after 'use strict')", "must_fail": "08 no HTML-injection sinks"},
+    {"id": "script-edit", "edit": "append any statement to the inline script without rebuilding (mutate.py appends window.__mut=1; before </script>)", "must_fail": "11 CSP hash matches inline script"},
+    {"id": "drop-playsinline", "edit": "remove playsinline from the video element (mutate.py removes the exact attribute bytes)", "must_fail": "19 playsinline on video"},
+    {"id": "drop-sync-sort", "edit": "remove res.ok.sort(...) from the sync handler (mutate.py removes the exact statement bytes)", "must_fail": "26 sync applies natural sort"},
+    {"id": "break-safe-guard", "edit": "in safe(), replace the source bytes n.indexOf('\\\\')<0 — TWO backslash characters inside the quotes — with n.indexOf('')<0: the exact transcription defect both v2.1.1 independent runs shipped; it makes safe() return false for every name, so Sync rejects every file", "must_fail": "15 sync validates name + type"},
+    {"id": "drop-sync-cap", "edit": "remove the Sync handler's 1,000-entry Contents-API cap refusal (mutate.py removes the exact guard statement bytes) — without it, a folder that grew past the cap would silently truncate the synced list, the exact silent-drop class P7/P8 exist to prevent", "must_fail": "31 sync refuses 1,000-entry cap"},
+    {"id": "drop-sentinel", "edit": "remove the integrity sentinel script (or the window.__gfp=1 flag-set in the main script) — the page loses its runtime warning that the delivered copy was corrupted in transit", "must_fail": "32 integrity sentinel present"},
+    {"id": "break-encoding-parity", "edit": "in row(), replace a.href=(f.lfs?C.media:C.raw)+encodeURIComponent(f.name) with the encodeURI form (mutate.py case break-encoding-parity holds the authoritative bytes) — the baked-vs-synced URL divergence on ?&=#@ names, the exact quote(safe=\"!*'()\") <-> encodeURIComponent parity defect", "must_fail": "23 encodeURIComponent used for names"},
+    {"id": "strip-generator", "edit": "remove the <!-- built with github-folder-playlist … --> generator comment from the page head — the artifact no longer self-identifies its builder", "must_fail": "34 artifact generator present"}
+  ],
+  "regression_cases": [
+    {"id": "empty-inventory", "input": "[]", "expected": "builder exit 2; with --allow-empty the page verifies only with --allow-empty (#30)"},
+    {"id": "trees-prefix", "input": "Trees object containing media/a.mp4 (4,096 bytes), media/sub/b.mp4, other/c.mp4", "expected": "one row (media/a.mp4); verify --path media exits 0 — fixture media sizes must be >= 1 KB, else a.mp4 is an LFS suspect and raw-inventory verification fails #27 by design until resolved via the sidecar; without --path the count differs and #02 fails"},
+    {"id": "control-char-name", "input": "a file whose name contains \\u0001", "expected": "skipped by builder AND excluded by verify (identical safe_name); named in the handoff"},
+    {"id": "placeholder-filename", "input": "a file literally named {{SCRIPT_SRC}}.mp4", "expected": "row text and href intact; ROWS substituted last; #24 and #25 pass"},
+    {"id": "lfs-pointer-resolved",
+     "input": "fixtures: 132-byte pointer (1080.av1.mp4) + 4096-byte real mp4 (1080.av2.mp4), local 206 host",
+     "expected": "build --lfs-check exit 0; sidecar lfs:true + media-host url for the pointer, lfs:false + raw url for the real file; row tagged LFS only on the pointer; verify vs sidecar 34/34; verify vs raw inventory exit 1 (#03,#27)"},
+    {"id": "lfs-probe-404",
+     "input": "pointer file whose raw URL returns 404",
+     "expected": "probe_lfs -> null; build exit 3; lfs_probe_failed names the file; row tagged LFS?; verify #27 fails"},
+    {"id": "lfs-probe-reset",
+     "input": "pointer file whose raw connection is reset before response",
+     "expected": "identical to lfs-probe-404 (exception path -> null, never a guess)"},
+    {"id": "lfs-unknown-override-does-not-green-verify",
+     "input": "404 pointer built with --lfs-check --allow-unknown-lfs",
+     "expected": "build exit 0 (disclosed override) BUT verify vs sidecar still exit 1 on #27 — the override never silences the verifier"},
+    {"id": "lfs-small-real-media",
+     "input": "512-byte real ftyp file (below the 1 KB gate, not a pointer)",
+     "expected": "probed -> lfs:false; raw-host url; NO LFS tag; verify 34/34 — proves the gate is not a size heuristic"},
+    {"id": "lfs-range-ignored-bounded-python",
+     "input": "pointer served as 200 with a 2 MiB body, Range ignored",
+     "expected": "probe_lfs still returns true in <3 s; read(128) bounds the transfer regardless of status"},
+    {"id": "lfs-gate-boundary",
+     "input": "real media stubs of exactly 1023 and 1024 bytes",
+     "expected": "1023 probed, 1024 skipped; both lfs:false with raw urls; verify 34/34"},
+    {"id": "lfs-unprobed-suspect",
+     "input": "pointer-only folder built WITHOUT --lfs-check",
+     "expected": "MUST exit 3, tag LFS?, sidecar lfs:null, verify #27 fails (F15: an unprobed suspect is unknown, never 'real bytes'); --allow-unknown-lfs is the disclosed override"},
+    {"id": "verify-allow-sinks-override",
+     "input": "a page carrying a real injection sink (e.g. document.body.innerHTML=''), verified twice: without and with --allow-sinks",
+     "expected": "without the flag: exit 1 with #08 in the failure set. With the flag: exit 0 BUT the summary line names check 08 as OVERRIDDEN (--allow-sinks; manual audit required) — never a clean ALL PASS; and the flag masks ONLY #08: any other failing check still yields exit 1"},
+    {"id": "encoding-parity-offline",
+     "input": "fixture L13: 1080.av1.mp4 + 'space file (1).mp4' + \"torture !*'()@&=#?.mp4\" + 'Ünïcødé 中文.mp4', all real media >= 1 KB (no LFS suspects, no network)",
+     "expected": "build exit 0; sidecar urls == raw host + quote(name, safe=\"!*'()\") with spaces -> %20, UTF-8 uppercase hex, !*'() raw; page hrefs carry the same encoded bytes (html-escaped attribute form); verify 34/34 vs sidecar — the adversarial-name gap the v2.5.0 audit flagged (F3)"},
+    {"id": "encoding-drift-detected",
+     "input": "fixture L14: builder patched so JSSAFE='' (quote()'s default safe set)",
+     "expected": "build exit 0 BUT verify vs sidecar fails #33 only — the sidecar urls no longer match verify's own recomputed !*'() encoding; 03/25 stay green (they derive from the same drifted builder), proving the drift needed its own check"}
+  ],
+  "conventions": {
+    "mutation_runner": "scripts/mutate.py applies every case by exact source-byte match and exits 2 when the target bytes are absent or ambiguous — a mutation can never silently no-op (the v2.2 audit's vacuous-verification hole); scripts/run_pipeline.py chains it with fetch/build/verify/fixture as one gate",
+    "must_fail_semantics": "inclusion, not exactness — the named check must be among the failed checks; a mutation may additionally trip others (e.g. drop-sync-sort trips #11 AND #26; any script edit also breaks the #11 CSP hash)",
+    "regression_runner": "scripts/fixtures/run_lfs_regression.py executes the lfs-* cases end-to-end against a local stand-in host (see references/platform-facts.md)",
+    "fixture_note": "fixture inventory sizes are the logical git blob sizes; the 'full' server mode pads the wire body past 1 KB only to prove the bounded read",
+    "override_discipline": "--allow-sinks (verify) and --allow-unknown-lfs / --allow-truncated / --allow-empty (builder/verify) are deliberate, disclosed overrides — an override may downgrade its own exit code but must always be named in the output; it can never silence a check it does not target"
+  }
+}
