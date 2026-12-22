@@ -16,6 +16,18 @@ export interface CartLine {
     quantity: number;
 }
 
+/** A cart line resolved against the live product row for display. */
+export interface CartItem {
+    product_id: number;
+    name: string;
+    slug: string;
+    price_cents: number;
+    image_url: string | null;
+    stock: number;
+    quantity: number;
+    line_total_cents: number;
+}
+
 export interface Order {
     id: number;
     customer_name: string;
