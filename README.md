@@ -6,7 +6,7 @@ A small store POC built on **Laravel Rust** — typed Rust models, Inertia pages
 
 [![Status: beta](https://img.shields.io/badge/status-beta-orange.svg)](#limitations)
 [![Rust](https://img.shields.io/badge/Rust-1.99%2B-000000.svg?logo=rust)](https://rustup.rs)
-[![Laravel Rust](https://img.shields.io/badge/Laravel%20Rust-0.x-FF2D20.svg)](https://laravel.com/rust)
+[![Laravel Rust](https://img.shields.io/badge/Laravel%20Rust-0.4.0-FF2D20.svg)](https://laravel.com/rust)
 [![Inertia](https://img.shields.io/badge/Inertia-React%20%2B%20TypeScript-9553E9.svg)](https://inertiajs.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#license)
 
@@ -46,7 +46,7 @@ It intentionally stops before authentication, stock reservation, payments, and a
 
 | Layer | Technology |
 |---|---|
-| Backend framework | Laravel Rust (beta, `0.x`) |
+| Backend framework | Laravel Rust `0.4.0` (beta, `0.4` crate requirement) |
 | Runtime | Axum + Tokio |
 | Database | PostgreSQL by default; SQLite and MySQL supported |
 | ORM | Laravel Rust typed `#[model]` structs |
@@ -63,6 +63,7 @@ A new Laravel Rust application ships with Inertia, React, TypeScript, Tailwind, 
 ## Requirements
 
 - **Rust 1.99 or later** — install via [rustup](https://rustup.rs). On Windows, use the rustup installer; on macOS/Linux, `rustup update` is enough if Rust is already present.
+- **Laravel Rust `0.4.0`** (beta) — pinned by `laravel-rust = "0.4"` in `Cargo.toml` and `Cargo.lock`. Framework APIs are beta and may change in later `0.x` releases.
 - **Node.js (LTS)** — for the frontend toolchain.
 - **Git**
 - **The new Laravel CLI** — the Composer-based installer does **not** support `--rust`. Install the CLI from Laravel:

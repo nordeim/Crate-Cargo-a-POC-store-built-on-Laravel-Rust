@@ -4,7 +4,7 @@ This file tells AI coding agents how to work on **Crate & Cargo**, a small store
 
 > **Relationship to the scaffold.** A new Laravel Rust app ships with its own `AGENTS.md`, a `CLAUDE.md` that imports `@AGENTS.md`, and eight skills under `.agents/skills/`. Those cover framework-wide conventions. This file adds **application-specific rules** for Crate & Cargo: domain rules, file map, patterns, anti-patterns, and the plan-first/TDD working agreement. When both exist, follow both; the application-specific rule wins for code in this repo.
 
-**Tested against:** Laravel Rust `0.x` (beta). Add the exact version when you upgrade. The framework may introduce breaking API changes before 1.0.
+**Tested against:** Laravel Rust `0.4.0` (Rust 1.99, `laravel-rust = "0.4"` in `Cargo.toml`). The framework is beta; releases before 1.0 may include breaking API changes, so update this line when you upgrade.
 
 ---
 
@@ -174,15 +174,19 @@ Run these from the repository root.
 |---|---|
 | Backend tests | `cargo test` |
 | One test or module | `cargo test checkout` |
-| Format | `cargo fmt` |
-| Lint | `cargo clippy --all-targets` |
+| Format | `cargo fmt` / `cargo fmt --check` |
+| Lint | `cargo clippy --all-targets -- -D warnings` |
 | Frontend type check | `npm run types:check` |
 | Frontend lint/format check | `npm run check` |
 | Auto-fix frontend lint/format | `npm run check:fix` |
+| Build frontend assets | `npm run build` |
+| Run app commands | `laravel <command>` (e.g. `laravel migrate`, `laravel route:list`, `laravel db:seed store`), or `cargo run -- <command>` if the Laravel CLI is not installed |
 | Run migrations | `laravel migrate` |
 | Seed the catalog | `laravel db:seed store` |
 | Full local dev (server + queue + Vite) | `laravel dev` |
 | List routes | `laravel route:list` |
+
+**Package manager:** use **npm** in this repo to match the scaffold scripts and the committed `package-lock.json` (this overrides the global pnpm preference).
 
 `laravel dev` starts the Rust server, the queue worker, and Vite Plus together; saving a file in `src/`, `Cargo.toml`, `Cargo.lock`, or `.env` rebuilds and restarts the server, and frontend edits hot-reload through Vite.
 
@@ -190,7 +194,7 @@ Definition of done for a code change:
 
 - [ ] `cargo test` passes.
 - [ ] `cargo fmt` is clean.
-- [ ] `cargo clippy --all-targets` has no new warnings.
+- [ ] `cargo clippy --all-targets -- -D warnings` has no new warnings.
 - [ ] `npm run types:check` and `npm run check` pass when frontend files changed.
 - [ ] New behaviour has at least one test that would fail if the behaviour regressed.
 - [ ] `AGENTS.md` or `README.md` updated if a convention, command, or limitation changed.
@@ -467,6 +471,52 @@ Stop and ask before proceeding when:
 - a test cannot be written for the behaviour you are about to implement;
 - the plan would touch more than three files outside `tests/`;
 - you are about to "fix" something in [§11](#11-known-limitations-and-beta-risks).
+
+---
+
+## 15. Scaffold conventions (framework-wide)
+
+These facts come from the generated Laravel Rust `0.4.0` scaffold and apply to all code.
+
+### Project layout
+
+- `src/app.rs` — application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
+- `src/routes/` — route definitions (`web.rs`, `api.rs`, `channels.rs`).
+- `src/http/handlers/` — request handlers organised by resource.
+- `src/http/middleware/` — application middleware (including `HandleInertiaRequests`).
+- `src/models/` — database models **and their factories** (same file as the model).
+- `src/config/` — application configuration structs.
+- `src/console/` — console commands.
+- `src/events/` & `src/listeners/` — application events and listeners.
+- `src/testing.rs` — test harness (`create()`, `configure()`, `refresh_database()`); keep it intact.
+- `database/migrations/` — forward-only migrations compiled into the binary.
+- `database/schema/` — schema dump location (`.gitkeep`).
+- `database/seeders/` — seeders registered and re-exported from `database/seeders/mod.rs`.
+- `resources/js/pages/` — Inertia React page components.
+- `resources/views/app.html` — HTML shell loaded by Inertia.
+- `public/` — static assets (`favicon.ico`, `robots.txt`, later local images/fonts).
+- `tests/` — feature and direct component tests (`#[laravel::test]`).
+
+### Framework conventions
+
+- **Docs first.** Check the installed framework docs for the exact API before writing code. Never guess Laravel Rust APIs from Laravel PHP or other Rust frameworks — use the `writing-laravel-rust-apps` skill to locate and read the version-matched Markdown docs for the installed `laravel-rust`.
+- **Match sibling files** before adding code, and be disciplined about new folders. Organise by domain, keep a model's factory (and policy) in the same file as the model, and group small sets of events or listeners rather than splitting every type into its own file.
+- **Keep handlers lean and resource-oriented**, using standard CRUD actions (`index`, `show`, `create`, `store`, `edit`, `update`, `destroy`). When an operation does not fit those verbs, add a focused sub-resource handler module rather than custom verb functions on an existing resource.
+- **Write direct, idiomatic Rust.** Favour clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Comment only the non-obvious *why*, never narrate what the code does.
+- **Test behaviour, not the framework.** Write HTTP feature tests (`app.get`, `app.post`, …) with named subsystem fakes (`mail::fake()`, `queue::fake()`, …), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts.
+
+### Framework skills
+
+Load the relevant skill under `.agents/skills/` (tracked source: `skills/`) when working in these areas:
+
+- `writing-laravel-rust-apps` — locating version-matched framework docs, application structure, resource handlers, action functions, and Rust style.
+- `database-and-models` — models, typed queries, relationships, forward-only migrations, schema builder, and factories.
+- `validation-and-input` — typed request bodies (`Valid<T>`), query structs (`Query<T>`), authorization hooks, and custom rules.
+- `auth-and-authorization` — session/request authentication, auth pages, `#[policy]` structs, and permission checks.
+- `queues-and-workflows` — queued jobs, durable workflows, events, listeners, and scheduled tasks.
+- `testing-laravel-rust-apps` — writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
+- `inertia-frontend` — building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
+- `upgrading-laravel-rust` — upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
 
 ---
 
