@@ -6,8 +6,12 @@
 #
 # Startup order:
 #   1. PostgreSQL 17 (port 5433) — backend depends on it
-#   2. Rust backend     (port 8008) — frontend (Inertia) depends on it
-#   3. Vite frontend    (port 3003) — last, connects to backend
+#   2. Rust backend     (port 8008) — serves app + built frontend assets
+#
+# The frontend (Vite) is no longer a separate service: `npm run build`
+# bundles assets into public/build/, which the backend serves directly.
+# Run `npm run build` before starting services for the first time or
+# after any frontend change.
 #
 # Services are started with setsid so they survive the shell exiting.
 # Logs are written to .toolchain/*.log for debugging.
@@ -33,14 +37,11 @@ PG_LOG="$PWD/.toolchain/pg.log"
 BACKEND_BIN="$PWD/target/release/crate-and-cargo"
 BACKEND_LOG="$PWD/.toolchain/backend.log"
 
-FRONTEND_LOG="$PWD/.toolchain/frontend.log"
-
 # ---------------------------------------------------------------------------
 # Ports (from .env / vite.config.ts)
 # ---------------------------------------------------------------------------
 PG_PORT=5433
 BACKEND_PORT=8008
-FRONTEND_PORT=3003
 
 # Source .env if present so SERVER_PORT / DATABASE_URL overrides are honored.
 if [ -f .env ]; then
@@ -103,7 +104,6 @@ kill_by_port() {
 # ---------------------------------------------------------------------------
 log "Stopping existing services for a clean restart..."
 
-kill_by_port "$FRONTEND_PORT" "Vite frontend"
 kill_by_port "$BACKEND_PORT" "Rust backend"
 
 # PostgreSQL via pg_ctl (graceful)
@@ -113,12 +113,11 @@ if /usr/lib/postgresql/17/bin/pg_ctl -D "$PGDATA" status > /dev/null 2>&1; then
 fi
 
 log "Waiting for ports to be released..."
-for port in "$PG_PORT" "$BACKEND_PORT" "$FRONTEND_PORT"; do
+for port in "$PG_PORT" "$BACKEND_PORT"; do
     local_name=""
     case "$port" in
         "$PG_PORT")      local_name="PostgreSQL" ;;
         "$BACKEND_PORT") local_name="Rust backend" ;;
-        "$FRONTEND_PORT") local_name="Vite frontend" ;;
     esac
     i=0
     while [ "$i" -lt 30 ]; do
@@ -161,24 +160,12 @@ setsid env \
 wait_for_port "$BACKEND_PORT" "Rust backend" 30
 
 # ---------------------------------------------------------------------------
-# Step 3: Start Vite frontend
-# ---------------------------------------------------------------------------
-log "Starting Vite frontend on port ${FRONTEND_PORT}..."
-setsid env \
-    PATH="$PATH" \
-    npm run dev:vite > "$FRONTEND_LOG" 2>&1 < /dev/null &
-
-wait_for_port "$FRONTEND_PORT" "Vite frontend" 30
-
-# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 log "All services are running:"
 log "  PostgreSQL: 127.0.0.1:${PG_PORT}"
 log "  Backend:    http://127.0.0.1:${BACKEND_PORT}"
-log "  Frontend:   http://127.0.0.1:${FRONTEND_PORT}"
 log ""
 log "Logs:"
 log "  PostgreSQL: ${PG_LOG}"
 log "  Backend:    ${BACKEND_LOG}"
-log "  Frontend:   ${FRONTEND_LOG}"

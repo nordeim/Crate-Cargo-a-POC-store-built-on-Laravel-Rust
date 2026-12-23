@@ -50,11 +50,14 @@ Each service depends on the previous one:
 |---|---|---|---|
 | 1 | PostgreSQL 17 | `127.0.0.1:5433` | `pg_ctl -D .toolchain/pgdata -o "-p 5433 -k $PWD/.toolchain/pgsock" -l .toolchain/pg.log start` |
 | 2 | Rust backend | `http://127.0.0.1:8008` | `target/release/crate-and-cargo` (with toolchain env + `DATABASE_URL`) |
-| 3 | Vite frontend | `http://127.0.0.1:3003` | `npm run dev:vite` |
 
 **Recommended:** use `./start_application_services.sh` — it kills existing services,
-starts all three in order with `setsid`, and health-checks each before proceeding.
-Logs go to `.toolchain/{pg,backend,frontend}.log`.
+starts both in order with `setsid`, and health-checks each before proceeding.
+Logs go to `.toolchain/{pg,backend}.log`.
+
+**Note:** Run `npm run build` before starting services (and after any frontend
+change) so the backend can serve built frontend assets from `public/build/`.
+No separate Vite dev server is needed.
 
 
 ---

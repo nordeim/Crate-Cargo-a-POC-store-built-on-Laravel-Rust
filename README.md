@@ -223,7 +223,6 @@ first for a clean restart, and health-checks each service before proceeding:
 |---|---|---|---|
 | 1 | PostgreSQL 17 | `127.0.0.1:5433` | `.toolchain/pg.log` |
 | 2 | Rust backend | `http://127.0.0.1:8008` | `.toolchain/backend.log` |
-| 3 | Vite frontend | `http://127.0.0.1:3003` | `.toolchain/frontend.log` |
 
 ```bash
 ./start_application_services.sh
@@ -232,6 +231,11 @@ first for a clean restart, and health-checks each service before proceeding:
 The script sources `.env`, so `SERVER_PORT` and `DATABASE_URL` overrides are honored.
 Logs are written under `.toolchain/`. Stop any service with its port's process,
 or simply re-run the script for a clean restart.
+
+**Important:** Run `npm run build` at least once before starting services, and again
+after any frontend change. The Vite frontend is no longer a separate service —
+`npm run build` bundles assets into `public/build/`, which the Rust backend serves
+directly. A single domain (port 8008) is all that's needed externally.
 
 #### Manual startup sequence
 
@@ -256,25 +260,29 @@ because each depends on the previous one:
    target/release/crate-and-cargo
    ```
 
-3. **Vite frontend** (port `3003`):
-   ```bash
-   npm run dev:vite   # (vp dev)
-   ```
+No separate frontend service is needed: the backend serves both the Inertia pages
+and the built frontend assets from `public/build/`.
 
-Frontend connects to the backend at `APP_URL` (default `http://localhost:8008`).
+### Production build (required before starting services)
 
-### Production build
-
-The deployment artifact is a compiled Rust binary plus the built frontend assets. The general shape is:
+The deployment artifact is a compiled Rust binary plus the built frontend assets.
+Frontend assets must be built before the backend can serve them:
 
 ```bash
 npm run build
 cargo build --release
 ```
 
-Serve the binary from `target/release/` with `public/build/` available as static assets. Server-side rendering is optional and is toggled with `INERTIA_SSR=true`; when enabled, build the SSR bundle with `npm run build:ssr`, which writes to `bootstrap/ssr/`.
+`npm run build` writes versioned assets to `public/build/`; the backend serves them
+at `/build/...` automatically (no separate Vite dev server is needed). Re-run
+`npm run build` after any frontend change.
 
-Exact production instructions should follow the version-matched Laravel Rust documentation for your installed version.
+Serve the binary from `target/release/` with `public/build/` available as static assets.
+Server-side rendering is optional and is toggled with `INERTIA_SSR=true`; when enabled,
+build the SSR bundle with `npm run build:ssr`, which writes to `bootstrap/ssr/`.
+
+Exact production instructions should follow the version-matched Laravel Rust documentation
+for your installed version.
 
 ---
 
