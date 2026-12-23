@@ -213,6 +213,56 @@ This starts:
 
 in one process group.
 
+#### Starting services with the startup script (recommended)
+
+The project includes `start_application_services.sh`, which starts all services
+in the correct dependency order using `setsid`, kills any existing services
+first for a clean restart, and health-checks each service before proceeding:
+
+| Order | Service | Port | Log |
+|---|---|---|---|
+| 1 | PostgreSQL 17 | `127.0.0.1:5433` | `.toolchain/pg.log` |
+| 2 | Rust backend | `http://127.0.0.1:8008` | `.toolchain/backend.log` |
+| 3 | Vite frontend | `http://127.0.0.1:3003` | `.toolchain/frontend.log` |
+
+```bash
+./start_application_services.sh
+```
+
+The script sources `.env`, so `SERVER_PORT` and `DATABASE_URL` overrides are honored.
+Logs are written under `.toolchain/`. Stop any service with its port's process,
+or simply re-run the script for a clean restart.
+
+#### Manual startup sequence
+
+If you prefer to start services individually, they must be started in this order
+because each depends on the previous one:
+
+1. **PostgreSQL 17** (port `5433`) — trust auth, database `laravel`.
+   ```bash
+   /usr/lib/postgresql/17/bin/pg_ctl \
+       -D "$PWD/.toolchain/pgdata" \
+       -o "-p 5433 -k $PWD/.toolchain/pgsock -h 127.0.0.1" \
+       -l "$PWD/.toolchain/pg.log" \
+       start
+   ```
+
+2. **Rust backend** (port `8008`, set via `SERVER_PORT` in `.env`):
+   ```bash
+   export RUSTUP_HOME="$PWD/.toolchain/rustup"
+   export CARGO_HOME="$PWD/.toolchain/cargo"
+   export PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH"
+   export DATABASE_URL="postgres://postgres@127.0.0.1:5433/laravel"
+   target/release/crate-and-cargo
+   ```
+
+3. **Vite frontend** (port `3003`):
+   ```bash
+   npm run dev:vite   # (vp dev)
+   ```
+
+Frontend connects to the backend at `APP_URL` (default `http://localhost:8008`).
+
 ### Production build
 
 The deployment artifact is a compiled Rust binary plus the built frontend assets. The general shape is:

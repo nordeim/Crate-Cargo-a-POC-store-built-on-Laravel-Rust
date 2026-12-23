@@ -94,6 +94,21 @@ laravel dev            # Rust server + queue worker + Vite Plus
 
 `laravel dev` starts the Rust server, queue worker, and Vite Plus together; file edits hot-reload via Vite.
 
+#### Startup sequence (services must start in order)
+
+Each service depends on the previous one:
+
+| Order | Service | Port |
+|---|---|---|
+| 1 | PostgreSQL 17 | `127.0.0.1:5433` |
+| 2 | Rust backend | `http://127.0.0.1:8008` |
+| 3 | Vite frontend | `http://127.0.0.1:3003` |
+
+**Recommended:** use `./start_application_services.sh` — it kills existing services,
+starts all three in order with `setsid`, and health-checks each before proceeding.
+Logs go to `.toolchain/{pg,backend,frontend}.log`.
+
+
 ### Definition of done for a code change
 - [ ] `cargo test --tests` passes (56/56 currently)
 - [ ] `cargo fmt --check` clean
