@@ -382,6 +382,20 @@ Tests require a running PostgreSQL server. Local development uses the project-lo
 
 `src/testing.rs` enables `refresh_database()`; every test runs in a rolled-back transaction on an isolated database copy. Tests create records inline with factories and never hardcode auto-increment IDs.
 
+## E2E test results
+
+A full user journey was verified end-to-end against a live backend on `127.0.0.1:8008` (built from `cargo build --release`, served via the release binary):
+
+| Step | URL | Screenshot |
+|---|---|---|
+| Catalog page | `/` | `docs/screenshots/01-catalog.png` |
+| Product detail | `/products/1` | `docs/screenshots/02-product-detail.png` |
+| Cart (1 item) | `/cart` | `docs/screenshots/03-cart.png` |
+| Order confirmation | `/orders/1` | `docs/screenshots/04-order-confirmation.png` |
+
+Journey: browse catalog → view product detail → add item to cart → fill checkout form (name, email) → place order → order confirmation page renders snapshot items with cart cleared. All 4 screenshots are committed under `docs/screenshots/`.
+
+
 
 This is a POC. The following are **known and intentional**:
 

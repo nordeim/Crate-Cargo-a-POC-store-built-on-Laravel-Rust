@@ -4,7 +4,7 @@ Small store POC built on **Laravel Rust 0.4.0** (beta) — typed `#[model]` stru
 
 **Tech stack**: Laravel Rust `0.4.0` (Axum + Tokio), Rust 1.99 (edition 2024), PostgreSQL 17, Inertia, React 19 + TypeScript strict, Tailwind CSS v4 (CSS-first `@theme`, no `tailwind.config.js`), Vite Plus.
 
-**Status**: proof of concept. Phases 0–4 complete (catalog, session cart, checkout, order confirmation); Phase 5 partial (fonts downloaded, not applied); Phases 6–7 not started. `main == origin/main` at HEAD `6fbc73bd`.
+**Status**: proof of concept. All phases 0–7 complete (catalog, session cart, checkout, order confirmation, design system, CI, documentation). `main == origin/main` at HEAD `00151032`.
 
 ## Foundational Principles
 
@@ -58,7 +58,6 @@ ANALYZE → PLAN → VALIDATE → IMPLEMENT → VERIFY → DELIVER for every imp
 - Tailwind v4: configure theme tokens in `resources/css/app.css` with `@import "tailwindcss";` and `@theme`; **do not create `tailwind.config.js`**.
 - Tailwind v4 traps (from `docs/Tailwind-V4-Validation-Report.md`): avoid `space-y-*` combined with child `mt-*` (mobile nav); `shadow-sm` weight shift (pin `--shadow-sm` if byte-identical shadows matter); `hover:` under `(hover:hover)` only; standalone `translate/scale/rotate` properties, not `transform`; bare-HSL theme vars resolve transparent — use full color values; gradients interpolate in oklab.
 - Money formatting client-only via `resources/js/lib/money.ts` (`formatMoney` over cents).
-- Phase 5 pending: self-host fonts (remove `fonts.bunny.net` links in `resources/views/app.html`, add `@font-face` + `--font-sans`/`--font-mono` tokens + shadow tokens in `resources/css/app.css`), progress bar `#F53003` → `#B33A1A` in `resources/js/app.tsx`, restyle `resources/js/pages/Error.tsx`, capture `docs/screenshot.png`.
 
 ## Development Workflow
 
@@ -218,17 +217,17 @@ resources/
 │   │   ├── StoreLayout.tsx  # skip link, nav, dismissible flash banners, cart count
 │   │   └── AddToCartForm.tsx
 │   └── pages/
-│       ├── Error.tsx        # error page (scaffold-generic; Phase 5 restyle pending)
+│       ├── Error.tsx        # error page (restyled in Field Goods language)
 │       └── Store/
 │           ├── Index.tsx    # catalog grid, sold-out stamps, empty state
 │           ├── Show.tsx     # product detail, add-to-cart
 │           ├── Cart.tsx     # cart lines, quantity forms, checkout form
 │           └── Order.tsx    # order confirmation, snapshot lines
-├── views/app.html       # HTML shell (still loads fonts.bunny.net — Phase 5 pending)
-└── css/app.css          # Tailwind v4 @import + @theme (no @font-face yet — Phase 5 pending)
+├── views/app.html       # HTML shell (no external font links; self-hosted fonts)
+└── css/app.css          # Tailwind v4 @import + @theme (@font-face + shadow tokens)
 tests/          # #[laravel::test] feature tests by resource
 public/
-├── fonts/        # woff2 + OFL files (downloaded, Phase 5 not yet applied in CSS)
+├── fonts/        # woff2 + OFL files (Instrument Serif + Archivo, applied in app.css)
 ├── images/products/  # 5 local WebP plates
 ├── build/          # Vite Plus output (gitignored)
 └── favicon.ico, robots.txt
