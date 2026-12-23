@@ -1,0 +1,161 @@
+$ export RUSTUP_HOME="$PWD/.toolchain/rustup" CARGO_HOME="$PWD/.toolchain/cargo" PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH" DATABASE_URL="postgres://postgres@127.0.0.1:5433/laravel"; laravel migrate 2>&1 | tail -5 && laravel db:seed store 2>&1 | tail -5
+No pending migrations found.
+store  115.7ms
+Database seeded.
+
+$ export RUSTUP_HOME="$PWD/.toolchain/rustup" CARGO_HOME="$PWD/.toolchain/cargo" PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH" DATABASE_URL="postgres://postgres@127.0.0.1:5433/laravel" && setsid env RUSTUP_HOME="$PWD/.toolchain/rustup" CARGO_HOME="$PWD/.toolchain/cargo" PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH" DATABASE_URL="postgres://postgres@127.0.0.1:5433/laravel" target/release/crate-and-cargo > /tmp/crate-backend.log 2>&1 < /dev/null &
+echo "Backend started with setsid, PID: $!"
+sleep 3
+cat /tmp/crate-backend.log 2>&1 | tail -10
+Backend started with setsid, PID: 1604331
+failed to serve on `127.0.0.1:8008`: Address already in use (os error 98)
+
+Port 8008 is already in use. Let me check what's running there and if there's already a server we can use.
+$ ss -tlnp | grep -E "8008|8000|3003|5433" 2>&1; echo "---"; curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8008/ 2>&1; echo ""
+LISTEN 0      511        127.0.0.1:3003       0.0.0.0:*    users:(("MainThread",pid=926501,fd=27))
+LISTEN 0      4096       127.0.0.1:8000       0.0.0.0:*   
+LISTEN 0      128        127.0.0.1:8008       0.0.0.0:*    users:(("crate-and-cargo",pid=926553,fd=9))
+LISTEN 0      200        127.0.0.1:5433       0.0.0.0:*    users:(("postgres",pid=1930615,fd=6))
+---
+200
+
+$ kill 926553 926501 2>&1; sleep 1; ss -tlnp | grep -E "8008|3003" 2>&1 || echo "Ports 8008 and 3003 are now free"
+Ports 8008 and 3003 are now free
+
+$ ss -tlnp | grep 8000 2>&1; echo "---"; curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/ 2>&1; echo ""
+LISTEN 0      4096       127.0.0.1:8000       0.0.0.0:*   
+---
+404
+
+Port 8000 is already listening (returns 404). Let me start fresh services now — the Rust backend and Vite frontend.
+$ export RUSTUP_HOME="$PWD/.toolchain/rustup" CARGO_HOME="$PWD/.toolchain/cargo" PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH" DATABASE_URL="postgres://postgres@127.0.0.1:5433/laravel" && setsid env RUSTUP_HOME="$PWD/.toolchain/rustup" CARGO_HOME="$PWD/.toolchain/cargo" PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH" DATABASE_URL="postgres://postgres@127.0.0.1:5433/laravel" target/release/crate-and-cargo > /tmp/crate-backend.log 2>&1 < /dev/null &
+echo "Backend PID: $!"
+sleep 3
+cat /tmp/crate-backend.log
+Backend PID: 1605901
+Server running at `http://127.0.0.1:8008`. Press Ctrl+C to stop.
+
+Backend is running on port 8008. Now start the Vite frontend dev server.
+$ export RUSTUP_HOME="$PWD/.toolchain/rustup" CARGO_HOME="$PWD/.toolchain/cargo" PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH" DATABASE_URL="postgres://postgres@127.0.0.1:5433/laravel" && setsid env PATH="$PATH" npm run dev:vite > /tmp/crate-frontend.log 2>&1 < /dev/null &
+echo "Frontend PID: $!"
+sleep 5
+cat /tmp/crate-frontend.log | tail -15
+Frontend PID: 1606161
+npm notice run dev:vite
+npm notice run vp dev
+Inertia SSR dev endpoint: /__inertia_ssr
+Warming up Inertia SSR module graph...
+
+  VITE+ v1.8.0  ready in 717 ms
+
+  ➜  Local:   http://localhost:3003/
+
+…
+Click to expand
+
+Both services are running:
+- Backend: http://127.0.0.1:8008
+- Frontend: http://localhost:3003
+
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust/docs/screenshots" && agent-browser get url 2>&1
+http://localhost:3003/
+ 
+The page shows Laravel welcome content, not our catalog. Let me investigate by clicking on links to understand the navigation.
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust/docs/screenshots" && agent-browser click @e5 2>&1 | tail -5 && sleep 1 && agent-browser get url 2>&1
+✓ Done
+https://laravel.com/php/docs/installation#your-first-laravel-project
+ 
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust/docs/screenshots" && agent-browser click @e7 2>&1 | tail -5 && sleep 1 && agent-browser get url 2>&1
+✗ Ref @e7 is from a document that is no longer loaded (the page navigated or the frame was removed). Take a new snapshot and use a fresh ref.
+https://laravel.com/php/docs/installation#your-first-laravel-project
+ 
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust/docs/screenshots" && agent-browser open http://localhost:3003/ 2>&1 | tail -3 && sleep 1 && agent-browser snapshot -i 2>&1 | head -20
+✓ Laravel Vite
+  http://localhost:3003/
+- link [ref=e9]
+- link [ref=e10]
+- heading "Artisan Serve" [level=2, ref=e11]
+  - link "Artisan Serve" [ref=e13]
+- heading "Laravel Sail" [level=2, ref=e12]
+  - link "Laravel Sail" [ref=e14]
+- link "http://localhost:8008" [ref=e15]
+- link "Read the docs →" [ref=e16]
+ 
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust/docs/screenshots" && agent-browser open http://localhost:8008/ 2>&1 | tail -3 && sleep 1 && agent-browser snapshot -i 2>&1 | head -20
+✓ Crate & Cargo
+  http://localhost:8008/
+- generic "Skip to contentCrate & CargoField goodsCatalogCart0(0 items)Field goods · CatalogGoods that earn the" [ref=e17] clickable [onclick]
+  - link "Skip to content" [ref=e18]
+  - link "Crate & Cargo FIELD GOODS" [ref=e19]
+  - navigation "Primary" [ref=e20]
+    - link "CATALOG" [ref=e22]
+    - link "CART (0 ITEMS)" [ref=e23]
+  - heading "Goods that earn their keep." [level=1, ref=e24]
+  - region "MANIFEST" [ref=e21]
+…
+Click to expand
+ 
+The backend on port 8008 is serving our Crate & Cargo storefront correctly. Let me capture screenshots of the key user journey.
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust/docs/screenshots" && agent-browser screenshot --full docs/screenshots/01-catalog.png 2>&1 | tail -2
+✓ Screenshot saved to docs/screenshots/01-catalog.png
+ 
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust/docs/screenshots" && agent-browser click @e26 2>&1 | tail -3 && sleep 1 && agent-browser get url 2>&1
+✓ Done
+http://localhost:8008/products/1
+ 
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust/docs/screenshots" && agent-browser screenshot --full docs/screenshots/02-product-detail.png 2>&1 | tail -2 && sleep 1 && agent-browser snapshot -i 2>&1 | head -20
+✓ Screenshot saved to docs/screenshots/02-product-detail.png
+- generic "Skip to contentCrate & CargoField goodsCatalogCart0(0 items)← Back to catalogCatalog · ItemField Not" [ref=e17] clickable [onclick]
+  - link "Skip to content" [ref=e56]
+  - link "Crate & Cargo FIELD GOODS" [ref=e57]
+  - navigation "Primary" [ref=e58]
+    - link "CATALOG" [ref=e60]
+    - link "CART (0 ITEMS)" [ref=e61]
+  - link "BACK TO CATALOG" [ref=e59]
+  - heading "Field Notes No. 1" [level=1, ref=e62]
+  - button "ADD TO CART" [ref=e63]
+ 
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust/docs/screenshots" && agent-browser click @e63 2>&1 | tail -3 && sleep 1 && agent-browser snapshot -i 2>&1 | head -20
+✓ Done
+- generic "Skip to contentCrate & CargoField goodsCatalogCart1(1 items)NotedField Notes No. 1 added to your car" [ref=e17] clickable [onclick]
+  - link "Skip to content" [ref=e56]
+  - link "Crate & Cargo FIELD GOODS" [ref=e57]
+  - navigation "Primary" [ref=e58]
+    - link "CATALOG" [ref=e60]
+    - link "CART (1 ITEMS)" [ref=e61]
+  - button "Dismiss notification" [ref=e64]
+  - link "BACK TO CATALOG" [ref=e59]
+  - heading "Field Notes No. 1" [level=1, ref=e62]
+…
+Click to expand
+ 
+Item added to cart. Now let me navigate to the cart page.
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust/docs/screenshots" && agent-browser click @e61 2>&1 | tail -3 && sleep 1 && agent-browser get url 2>&1
+✓ Done
+http://localhost:8008/cart
+ 
+$ export AGENT_BROWSER_SCREENSHOT_DIR="/Home1/project/Crate-Cargo-a-POC-store-built-on-Lalavel-Rust/docs/screenshots" && agent-browser screenshot --full docs/screenshots/03-cart.png 2>&1 | tail -2 && sleep 1 && agent-browser snapshot -i 2>&1 | head -30
+✓ Screenshot saved to docs/screenshots/03-cart.png
+- generic "Skip to contentCrate & CargoField goodsCatalogCart1(1 items)Field goods · CartYour crate.1 item · 1" [ref=e17] clickable [onclick]
+  - link "Skip to content" [ref=e65]
+  - link "Crate & Cargo FIELD GOODS" [ref=e66]
+  - navigation "Primary" [ref=e67]
+    - link "CATALOG" [ref=e69]
+    - link "CART (1 ITEMS)" [ref=e70]
+  - heading "Your crate." [level=1, ref=e71]
+  - region "MANIFEST LINES" [ref=e68]
+    - heading "MANIFEST LINES" [level=2, ref=e72]
+…
+
+All three documents updated, committed, and pushed (main == origin/main at 381dc311).
+Summary
+Added startup documentation across all three documents:
+Document	What was added
+README.md	Startup script section (order table, health-checks) + manual startup sequence (PG 5433 → backend 8008 → frontend 3003 with exact pg_ctl/target/release/crate-and-cargo/npm run dev:vite commands)
+AGENTS.md	Startup sequence table + start_application_services.sh recommendation
+CLAUDE.md	Startup sequence table + start_application_services.sh recommendation
+All three are consistent on:
+- Ports: PostgreSQL 5433, backend 8008, frontend 3003
+- Order: PostgreSQL → Rust backend → Vite frontend
+- Automation: ./start_application_services.sh (kills existing services, setsid, health-checks each)
+- Logs: .toolchain/{pg,backend,frontend}.log

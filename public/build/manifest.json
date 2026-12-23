@@ -1,0 +1,97 @@
+{
+  "_AddToCartForm-CGMI266t.js": {
+    "file": "assets/AddToCartForm-CGMI266t.js",
+    "name": "AddToCartForm",
+    "imports": [
+      "resources/js/app.tsx",
+      "_jsx-runtime-CtB5VuOt.js"
+    ]
+  },
+  "_jsx-runtime-CtB5VuOt.js": {
+    "file": "assets/jsx-runtime-CtB5VuOt.js",
+    "name": "jsx-runtime",
+    "imports": [
+      "resources/js/app.tsx"
+    ]
+  },
+  "_money-B7eHwp0k.js": {
+    "file": "assets/money-B7eHwp0k.js",
+    "name": "money",
+    "imports": [
+      "resources/js/app.tsx",
+      "_jsx-runtime-CtB5VuOt.js"
+    ]
+  },
+  "resources/js/app.tsx": {
+    "file": "assets/app-CW3I8KQT.js",
+    "name": "app",
+    "src": "resources/js/app.tsx",
+    "isEntry": true,
+    "dynamicImports": [
+      "resources/js/pages/Error.tsx",
+      "resources/js/pages/Store/Cart.tsx",
+      "resources/js/pages/Store/Index.tsx",
+      "resources/js/pages/Store/Order.tsx",
+      "resources/js/pages/Store/Show.tsx"
+    ],
+    "css": [
+      "assets/app-UK7QZ8sX.css"
+    ]
+  },
+  "resources/js/pages/Error.tsx": {
+    "file": "assets/Error-B5_ZMH8o.js",
+    "name": "Error",
+    "src": "resources/js/pages/Error.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.tsx",
+      "_jsx-runtime-CtB5VuOt.js"
+    ]
+  },
+  "resources/js/pages/Store/Cart.tsx": {
+    "file": "assets/Cart-Ji1ud9RC.js",
+    "name": "Cart",
+    "src": "resources/js/pages/Store/Cart.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.tsx",
+      "_money-B7eHwp0k.js",
+      "_jsx-runtime-CtB5VuOt.js"
+    ]
+  },
+  "resources/js/pages/Store/Index.tsx": {
+    "file": "assets/Index-BSyg6FLf.js",
+    "name": "Index",
+    "src": "resources/js/pages/Store/Index.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.tsx",
+      "_AddToCartForm-CGMI266t.js",
+      "_money-B7eHwp0k.js",
+      "_jsx-runtime-CtB5VuOt.js"
+    ]
+  },
+  "resources/js/pages/Store/Order.tsx": {
+    "file": "assets/Order-C6KXJKc0.js",
+    "name": "Order",
+    "src": "resources/js/pages/Store/Order.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.tsx",
+      "_money-B7eHwp0k.js",
+      "_jsx-runtime-CtB5VuOt.js"
+    ]
+  },
+  "resources/js/pages/Store/Show.tsx": {
+    "file": "assets/Show-CFKAya8R.js",
+    "name": "Show",
+    "src": "resources/js/pages/Store/Show.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.tsx",
+      "_AddToCartForm-CGMI266t.js",
+      "_money-B7eHwp0k.js",
+      "_jsx-runtime-CtB5VuOt.js"
+    ]
+  }
+}
