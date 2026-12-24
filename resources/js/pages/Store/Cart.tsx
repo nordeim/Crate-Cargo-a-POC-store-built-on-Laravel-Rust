@@ -1,7 +1,10 @@
-import { Form, Head, Link, usePage } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { Form, Head, Link, router, usePage } from '@inertiajs/react';
+import { useState } from 'react';
 
+import FreeShippingMeter from '../../components/FreeShippingMeter';
+import QuantityStepper, { QUANTITY_ERROR_ID } from '../../components/QuantityStepper';
 import StoreLayout from '../../components/StoreLayout';
+import { stashUndo } from '../../lib/undo';
 import { formatMoney } from '../../lib/money';
 import type { CartItem, SharedProps } from '../../types/store';
 
@@ -14,40 +17,61 @@ interface CartPageProps extends SharedProps {
     errors?: Record<string, string>;
 }
 
-const QUANTITY_ERROR_ID = 'cart-quantity-error';
-
-interface CartLineRowProps {
-    item: CartItem;
-    quantityError: string | null;
-}
-
-function CartLineRow({ item, quantityError }: CartLineRowProps) {
-    const [quantity, setQuantity] = useState(String(item.quantity));
-
-    useEffect(() => {
-        setQuantity(String(item.quantity));
-    }, [item.quantity]);
-
-    const maxQuantity = Math.min(99, item.stock);
-    const productHref = `/products/${item.product_id}`;
+function CartThumb({ item }: { item: CartItem }) {
+    if (item.image_url) {
+        return <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />;
+    }
 
     return (
-        <li className="border-2 border-ink bg-paper shadow-hard">
-            <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:gap-5 sm:p-5">
+        <span
+            aria-hidden="true"
+            className="flex h-full w-full items-center justify-center bg-[repeating-linear-gradient(135deg,var(--color-kraft)_0,var(--color-kraft)_10px,var(--color-paper-deep)_10px,var(--color-paper-deep)_20px)] font-serif text-4xl leading-none text-ink-soft"
+        >
+            {item.name.charAt(0)}
+        </span>
+    );
+}
+
+function RemoveButton({ item }: { item: CartItem }) {
+    const [removing, setRemoving] = useState(false);
+
+    const handleRemove = () => {
+        setRemoving(true);
+        stashUndo({ productId: item.product_id, quantity: item.quantity, name: item.name });
+
+        const stop = router.on('finish', () => {
+            stop();
+            setRemoving(false);
+        });
+
+        router.post(`/cart/items/${item.product_id}/remove`, {}, { preserveScroll: true });
+    };
+
+    return (
+        <button
+            type="button"
+            onClick={handleRemove}
+            disabled={removing}
+            aria-label={`Remove ${item.name} from cart`}
+            className="cursor-pointer px-1 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-soft underline decoration-ink/40 underline-offset-4 hovers:text-crimson hovers:decoration-crimson focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide disabled:cursor-not-allowed disabled:opacity-50"
+        >
+            {removing ? 'Removing…' : 'Remove'}
+        </button>
+    );
+}
+
+function CartLineRow({ item, quantityError }: { item: CartItem; quantityError: string | null }) {
+    const productHref = `/products/${item.product_id}`;
+    const soldOut = item.stock === 0;
+
+    return (
+        <li className="border-2 border-ink bg-paper p-4 shadow-hard motion-safe:animate-fade-rise sm:p-5">
+            <div className="flex flex-col gap-4 sm:flex-row sm:gap-5">
                 <Link
                     href={productHref}
                     className="block h-24 w-24 shrink-0 overflow-hidden border-2 border-ink bg-kraft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                 >
-                    {item.image_url ? (
-                        <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
-                    ) : (
-                        <span
-                            aria-hidden="true"
-                            className="flex h-full w-full items-center justify-center bg-[repeating-linear-gradient(135deg,var(--color-kraft)_0,var(--color-kraft)_10px,var(--color-paper-deep)_10px,var(--color-paper-deep)_20px)] font-serif text-4xl leading-none text-ink-soft"
-                        >
-                            {item.name.charAt(0)}
-                        </span>
-                    )}
+                    <CartThumb item={item} />
                 </Link>
 
                 <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -55,72 +79,21 @@ function CartLineRow({ item, quantityError }: CartLineRowProps) {
                         <h2 className="font-serif text-2xl leading-tight">
                             <Link
                                 href={productHref}
-                                className="hover:text-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                                className="hovers:text-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                             >
                                 {item.name}
                             </Link>
                         </h2>
-                        <p className="font-mono text-sm">{formatMoney(item.line_total_cents)}</p>
+                        <p className="font-mono text-base">{formatMoney(item.line_total_cents)}</p>
                     </div>
 
                     <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-soft">
-                        {formatMoney(item.price_cents)} each ·{' '}
-                        {item.stock === 0 ? 'Sold out' : `${item.stock} in stock`}
+                        {formatMoney(item.price_cents)} each · {soldOut ? 'Sold out' : `${item.stock} in stock`}
                     </p>
 
-                    <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
-                        <Form
-                            action={`/cart/items/${item.product_id}/update`}
-                            method="post"
-                            className="flex items-end gap-2"
-                        >
-                            {({ processing }) => (
-                                <>
-                                    <div className="flex flex-col gap-1">
-                                        <label
-                                            htmlFor={`quantity-${item.product_id}`}
-                                            className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-soft"
-                                        >
-                                            Qty
-                                        </label>
-                                        <input
-                                            id={`quantity-${item.product_id}`}
-                                            name="quantity"
-                                            type="number"
-                                            inputMode="numeric"
-                                            min={1}
-                                            max={maxQuantity}
-                                            value={quantity}
-                                            onChange={(event) => setQuantity(event.target.value)}
-                                            disabled={processing}
-                                            aria-invalid={quantityError ? true : undefined}
-                                            aria-describedby={quantityError ? QUANTITY_ERROR_ID : undefined}
-                                            className="w-20 border-2 border-ink bg-paper px-2 py-1.5 text-center font-mono text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide disabled:border-ink/30 disabled:text-ink-soft"
-                                        />
-                                    </div>
-                                    <button
-                                        type="submit"
-                                        disabled={processing}
-                                        className="cursor-pointer border-2 border-ink px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] transition-colors enabled:hover:border-oxide enabled:hover:bg-oxide enabled:hover:text-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide disabled:cursor-not-allowed disabled:border-ink/30 disabled:text-ink-soft"
-                                    >
-                                        {processing ? 'Saving…' : 'Update'}
-                                    </button>
-                                </>
-                            )}
-                        </Form>
-
-                        <Form action={`/cart/items/${item.product_id}/remove`} method="post" disableWhileProcessing>
-                            {({ processing }) => (
-                                <button
-                                    type="submit"
-                                    disabled={processing}
-                                    aria-label={`Remove ${item.name} from cart`}
-                                    className="cursor-pointer px-1 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-soft underline decoration-ink/40 underline-offset-4 enabled:hover:text-crimson enabled:hover:decoration-crimson focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    {processing ? 'Removing…' : 'Remove'}
-                                </button>
-                            )}
-                        </Form>
+                    <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+                        <QuantityStepper item={item} quantityError={quantityError} />
+                        <RemoveButton item={item} />
                     </div>
                 </div>
             </div>
@@ -159,7 +132,7 @@ export default function Cart({ cart, subtotal }: CartProps) {
                     </p>
                     <Link
                         href="/"
-                        className="mt-6 inline-flex border-2 border-ink bg-ink px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-paper transition-colors hover:border-oxide hover:bg-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                        className="mt-6 inline-flex border-2 border-ink bg-ink px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-paper shadow-hard-sm transition-[translate,box-shadow,border-color,background-color] hovers:border-oxide hovers:bg-oxide active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                     >
                         Browse the catalog
                     </Link>
@@ -173,7 +146,7 @@ export default function Cart({ cart, subtotal }: CartProps) {
                             </h2>
                             <Link
                                 href="/"
-                                className="font-mono text-[11px] uppercase tracking-[0.14em] underline decoration-ink/40 underline-offset-4 hover:text-oxide hover:decoration-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                                className="font-mono text-[11px] uppercase tracking-[0.14em] underline decoration-ink/40 underline-offset-4 hovers:text-oxide hovers:decoration-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                             >
                                 Add more goods
                             </Link>
@@ -201,7 +174,7 @@ export default function Cart({ cart, subtotal }: CartProps) {
 
                     <aside
                         aria-labelledby="checkout-heading"
-                        className="border-2 border-ink bg-paper-deep/60 shadow-hard-lg"
+                        className="border-2 border-ink bg-paper-deep/60 shadow-hard-lg lg:sticky lg:top-24"
                     >
                         <div className="border-b-2 border-ink bg-ink px-5 py-3 text-paper">
                             <h2 id="checkout-heading" className="font-mono text-[11px] uppercase tracking-[0.22em]">
@@ -210,7 +183,12 @@ export default function Cart({ cart, subtotal }: CartProps) {
                         </div>
 
                         <div className="flex flex-col gap-5 p-5">
-                            <div className="flex items-baseline justify-between gap-4 border-b border-ink/20 pb-4">
+                            <FreeShippingMeter subtotal={subtotal} />
+
+                            <div
+                                aria-live="polite"
+                                className="flex items-baseline justify-between gap-4 border-b border-ink/20 pb-4"
+                            >
                                 <div>
                                     <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-soft">
                                         Subtotal
@@ -291,9 +269,9 @@ export default function Cart({ cart, subtotal }: CartProps) {
                                         <button
                                             type="submit"
                                             disabled={processing}
-                                            className="cursor-pointer border-2 border-ink bg-ink px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-paper transition-colors enabled:hover:border-oxide enabled:hover:bg-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide disabled:cursor-not-allowed disabled:border-ink/30 disabled:bg-transparent disabled:text-ink-soft"
+                                            className="cursor-pointer border-2 border-ink bg-ink px-4 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-paper shadow-hard-sm transition-[translate,box-shadow,border-color,background-color] hovers:border-oxide hovers:bg-oxide active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide disabled:cursor-not-allowed disabled:border-ink/30 disabled:bg-transparent disabled:text-ink-soft disabled:shadow-none"
                                         >
-                                            {processing ? 'Placing order…' : 'Place order'}
+                                            {processing ? 'Placing order…' : `Place order — ${formatMoney(subtotal)}`}
                                         </button>
 
                                         <p className="font-mono text-[10px] leading-relaxed uppercase tracking-[0.14em] text-ink-soft">

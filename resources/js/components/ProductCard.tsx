@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 
 import AddToCartForm from './AddToCartForm';
 import ProductImage from './ProductImage';
+import StockBadge from './StockBadge';
 import { formatMoney } from '../lib/money';
 import type { Product } from '../types/store';
 
@@ -9,32 +10,6 @@ interface ProductCardProps {
     product: Product;
     /** 1-based position in the manifest, rendered as a padded waybill number. */
     entryNumber: number;
-}
-
-/** Low-stock threshold: at or below this, the stock badge turns to oxide. */
-const LOW_STOCK_THRESHOLD = 5;
-
-function StockBadge({ stock }: { stock: number }) {
-    if (stock === 0) {
-        return (
-            <span className="absolute right-3 top-3 border border-oxide bg-oxide px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-paper">
-                Sold out
-            </span>
-        );
-    }
-
-    const low = stock <= LOW_STOCK_THRESHOLD;
-
-    return (
-        <span
-            className={
-                'absolute right-3 top-3 border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] ' +
-                (low ? 'border-oxide bg-paper text-oxide' : 'border-forest bg-paper text-forest')
-            }
-        >
-            {low ? `Only ${stock} left` : `In stock · ${stock}`}
-        </span>
-    );
 }
 
 export default function ProductCard({ product, entryNumber }: ProductCardProps) {
@@ -50,7 +25,9 @@ export default function ProductCard({ product, entryNumber }: ProductCardProps) 
                 <span className="absolute left-3 top-3 border border-ink bg-paper px-1.5 py-0.5 font-mono text-[10px] tracking-[0.16em]">
                     {String(entryNumber).padStart(2, '0')}
                 </span>
-                <StockBadge stock={product.stock} />
+                <span className="absolute right-3 top-3">
+                    <StockBadge stock={product.stock} />
+                </span>
             </Link>
 
             <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
