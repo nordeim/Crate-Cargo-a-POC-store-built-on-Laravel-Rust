@@ -1,0 +1,18 @@
+# Folders excluded from the Docker build context (per project request):
+.agents/
+.git/
+skills/
+node_modules/
+
+# Build / cache artifacts that should never be copied into the container:
+target/
+.turbo/
+.pytest_cache/
+__pycache__/
+*.pyc
+.mypy_cache/
+.coverage
+dist/
+build/
+.vercel/
+.next/

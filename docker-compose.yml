@@ -1,0 +1,29 @@
+# Crate & Cargo — single-container stack.
+#
+# One container running PostgreSQL 17 + the Rust backend + the built
+# frontend assets, based on postgres:17-trixie. See Dockerfile for the
+# build steps (apt upgrade, app copy, Node.js v24.24.0, npm install).
+#
+# The image build also incorporates docs/install_tools.md:
+#   - latest uv and bun installed to /usr/bin/
+#   - seeded Python 3.13+ venv with pip at /opt/venv/
+#     (uv venv --seed --python ">=3.13" --prompt venv /opt/venv)
+#
+# Rootless runtime: an app user pete (uid=1000, gid=1000) is created in the
+# image; it owns the app dir and /opt/venv, and all services run as it.
+#
+# Usage:
+#   docker compose up --build        # build and run
+#   docker compose logs -f           # watch backend/postgres logs
+#   open http://localhost:8008       # the app
+services:
+  crate-and-cargo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: crate-and-cargo:latest
+    container_name: crate-cargo-app
+    ports:
+      - "8008:8008"   # Rust backend — serves app + frontend from public/build/
+      # - "5433:5433" # optional: expose the in-container PostgreSQL to the host
+    restart: unless-stopped

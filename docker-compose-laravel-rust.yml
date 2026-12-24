@@ -1,0 +1,31 @@
+# Crate & Cargo — SSH-enabled container (builds from Docker Hub v1 image)
+#
+# Extends nordeim/laravel-rust-vite-demo-app:v1 with OpenSSH server/client
+# for direct key-based SSH access:
+#
+#   docker compose -f docker-compose-laravel-rust.yml up --build
+#
+# Then SSH in from the host:
+#
+#   ssh -p 2222 -i ~/.ssh/id_ed25519_laravel_container pete@localhost
+#
+# Ports:
+#   2222 -> container 2222  (SSH, key-only)
+#   8008 -> container 8008  (web backend)
+services:
+  crate-and-cargo:
+    build:
+      context: .
+      dockerfile: Dockerfile.ssh
+      args:
+        # The host's public key is baked into /home/pete/.ssh/authorized_keys
+        SSH_PUB_KEY: "${SSH_PUB_KEY:-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICFfF8Uaid1IqSh0VhsqxAK5nb79r8D613MnGP16csS3 laravel-container}"
+    image: nordeim/laravel-rust-vite-demo-app:ssh
+    container_name: crate-cargo-app-ssh
+    ports:
+      - "2222:2222"   # SSH (key-based only)
+      - "8008:8008"   # Rust backend — serves app + frontend from public/build/
+    environment:
+      - SERVER_HOST=0.0.0.0
+      - DATABASE_URL=postgres://postgres@127.0.0.1:5433/laravel
+    restart: unless-stopped
