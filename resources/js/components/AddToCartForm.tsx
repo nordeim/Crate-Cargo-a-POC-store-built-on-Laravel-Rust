@@ -15,7 +15,7 @@ export default function AddToCartForm({ product }: AddToCartFormProps) {
                 <button
                     type="submit"
                     disabled={soldOut || processing}
-                    className="w-full cursor-pointer border-2 border-ink bg-ink px-3 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-paper transition-colors enabled:hover:border-oxide enabled:hover:bg-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide disabled:cursor-not-allowed disabled:border-ink/30 disabled:bg-transparent disabled:text-ink-soft"
+                    className="w-full cursor-pointer border-2 border-ink bg-ink px-3 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-paper shadow-hard-sm transition-[translate,box-shadow,border-color,background-color] hovers:border-oxide hovers:bg-oxide active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide disabled:cursor-not-allowed disabled:border-ink/30 disabled:bg-transparent disabled:text-ink-soft disabled:shadow-none"
                 >
                     {soldOut ? 'Sold out' : processing ? 'Adding…' : 'Add to cart'}
                 </button>
