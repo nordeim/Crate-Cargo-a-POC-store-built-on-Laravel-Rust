@@ -99,7 +99,9 @@ No separate Vite dev server is needed.
 - Tailwind v4: configure tokens in `resources/css/app.css` via `@import "tailwindcss";` + `@theme`. **Do not create `tailwind.config.js`**.
 - Money formatting client-only via `resources/js/lib/money.ts`.
 - Fonts self-hosted under `public/fonts/` (`Instrument Serif` + `Archivo`, SIL OFL) — no external font requests; `resources/views/app.html` has no `fonts.bunny.net` links.
-- Tailwind v4 traps: avoid `space-y-*` + child `mt-*`; no `shadow-sm`; `hover:` only under `(hover:hover)`; standalone transform properties, not `transform`; full color values (bare HSL resolves transparent); gradients interpolate in oklab.
+- Tailwind v4 traps: avoid `space-y-*` + child `mt-*`; no `shadow-sm`; `hover:` only under `(hover:hover)` — use the `hovers:` / `group-hovers:` custom variants defined in `resources/css/app.css`; standalone transform properties, not `transform`; full color values (bare HSL resolves transparent); gradients interpolate in oklab.
+- Flash feedback renders as floating toasts (`ToastStack`), auto-dismissing for success and persistent for errors; cart removals stash an undo payload via `lib/undo.ts` before submitting.
+- The backend caches the Vite manifest in memory — after `npm run build`, restart services (`./start_application_services.sh`) or the old assets keep being served.
 
 ---
 

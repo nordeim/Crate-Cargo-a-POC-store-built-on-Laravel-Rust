@@ -32,12 +32,17 @@ It intentionally stops before authentication, stock reservation, payments, and a
 ## Features
 
 - **Product catalog** — seeded products with name, description, price, stock, and optional image.
-- **Product detail page** — per-product route with stock state.
+- **Catalog tools** — live client-side search, price/name sorting, and an in-stock filter; no backend round-trips.
+- **Product detail page** — per-product route with breadcrumbs, spec ledger, and a sticky purchase panel.
 - **Session cart** — add, update quantity, and remove items without an API layer.
+- **Stepper-driven cart** — quantity steppers submit on change (typed edits debounce); stepping below 1 removes the line.
+- **Undo removals** — removing a line offers an in-browser undo that re-adds the item at its previous quantity, purely client-side over existing endpoints.
 - **Stock-aware cart** — blocks adding more than available stock; shows “Sold out” when stock is zero.
+- **Free-shipping meter** — cosmetic progress meter toward a $50 free-shipping line (the POC collects no payment).
 - **Checkout** — validates name and email, creates an `orders` row and `order_items` rows, clears the cart, and redirects to the confirmation page.
-- **Order confirmation** — persisted order with line items, total, and customer details.
-- **Toast and validation feedback** — Inertia flash messages and field-level errors.
+- **Order confirmation** — receipt-style page with a stamped "Packed" seal, waybill reference, and a line-items ledger.
+- **Toast and validation feedback** — floating auto-dismissing toasts with progress bar, persistent error toasts, Inertia flash messages, and field-level errors.
+- **Motion & polish** — staggered card entry, stamp-press buttons, cart badge pop, page transitions; all behind `prefers-reduced-motion` and `(hover: hover)` guards.
 - **No API boilerplate** — handlers return `inertia::render("Store/Index", props! { ... })` directly.
 
 ---
