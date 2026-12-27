@@ -628,7 +628,7 @@ MIT. See [`LICENSE.md`](LICENSE.md) for the full text.
 These items are tracked for the next work session:
 
 1. **Replace `<your-org>`** in the clone URL with the real repository path.
-2. **Retake `docs/screenshot.png`** — the current one shows the previous UI — then reference it in the top section with `![Crate & Cargo storefront](docs/screenshot.png)`.
+2. ~~Retake `docs/screenshot.png`~~ — done: the landing page of the loading-dock UI, captured through the public URL (1280×2038, full page).
 
 Already done in prior commits:
 - Seeder command confirmed (`laravel db:seed store`).
