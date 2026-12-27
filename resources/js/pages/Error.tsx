@@ -1,9 +1,11 @@
-import { Head, Link } from '@inertiajs/react';
-
-import StoreLayout from '../components/StoreLayout';
+import { Link } from '@inertiajs/react';
 
 interface ErrorProps {
-    status: number;
+    /** The framework's error-page contract: status plus its message. */
+    error: {
+        status: number;
+        message: string;
+    };
 }
 
 /**
@@ -42,23 +44,55 @@ const COPY: Record<number, { title: string; body: string }> = {
     },
 };
 
-export default function Error({ status }: ErrorProps) {
-    const copy = COPY[status] ?? {
-        title: `Error ${status}`,
-        body: 'Something unexpected happened. Please head back to the goods and try again.',
+export default function Error({ error }: ErrorProps) {
+    const copy = COPY[error.status] ?? {
+        title: 'Something went wrong',
+        body: 'Something unexpected happened. Head back to the goods and try again.',
     };
 
+    return <StoreErrorFrame status={error.status} title={copy.title} body={copy.body} message={error.message} />;
+}
+
+function StoreErrorFrame({
+    status,
+    title,
+    body,
+    message,
+}: {
+    status: number;
+    title: string;
+    body: string;
+    message: string;
+}) {
     return (
-        <StoreLayout>
-            <Head title={`${copy.title} · Crate & Cargo`} />
-            <div className="mx-auto w-full max-w-xl px-5 py-24 text-center">
+        <div className="flex min-h-dvh flex-col bg-bone font-sans text-navy">
+            <a
+                href="#main"
+                className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-sun focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-navy"
+            >
+                Skip to content
+            </a>
+
+            <header className="bg-navy text-bone">
+                <div className="mx-auto flex h-16 w-full max-w-7xl items-center px-4 sm:px-8">
+                    <Link href="/" className="font-display text-xl font-black tracking-wide uppercase sm:text-3xl">
+                        Crate <span className="text-sun">&</span> Cargo
+                    </Link>
+                </div>
+            </header>
+
+            <main id="main" className="mx-auto w-full max-w-xl flex-1 px-5 py-24 text-center">
                 <p className="font-mono text-sm tracking-widest uppercase">Error {status}</p>
-                <h1 className="font-display mt-2 text-6xl leading-[0.9] font-black uppercase">{copy.title}</h1>
-                <p className="mt-4 text-lg text-navy-soft">{copy.body}</p>
+                <h1 className="font-display mt-2 text-6xl leading-[0.9] font-black uppercase">{title}</h1>
+                <p className="mt-4 text-lg text-navy-soft">{body}</p>
                 <Link href="/" className="mt-8 inline-flex min-h-12 items-center bg-navy px-7 font-semibold text-bone">
                     Back to the goods
                 </Link>
-            </div>
-        </StoreLayout>
+            </main>
+
+            <footer className="bg-navy px-5 py-8 text-center text-sm text-bone/80">
+                <p>{message}</p>
+            </footer>
+        </div>
     );
 }

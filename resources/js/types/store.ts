@@ -60,7 +60,6 @@ export interface FlashMessages {
 /** Props shared on every Inertia page by `HandleInertiaRequests`. */
 export interface SharedProps {
     name: string;
-    cartCount?: number;
     cart?: SharedCart;
     [key: string]: unknown;
 }

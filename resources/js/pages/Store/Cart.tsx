@@ -1,15 +1,12 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { type ReactNode, useState } from 'react';
 
 import LineStepper from '../../components/LineStepper';
 import StoreLayout from '../../components/StoreLayout';
 import { money } from '../../lib/money';
-import type { CartItem } from '../../types/store';
+import type { CartItem, SharedCart, SharedProps } from '../../types/store';
 
-interface Props {
-    cart: CartItem[];
-    subtotal: number;
-}
+interface Props {}
 
 /** A removed line kept for one-click restore: which product, how many. */
 interface Removed {
@@ -23,7 +20,10 @@ interface Removed {
  * removals, and a single onward step to the focused checkout. Quantity
  * updates keep scroll and focus in place.
  */
-export default function Cart({ cart, subtotal }: Props) {
+export default function Cart(_props: Props) {
+    const { props } = usePage<SharedProps>();
+    const cart = (props.cart ?? { count: 0, subtotal: 0, items: [] }) as SharedCart;
+    const { items: cartItems, subtotal } = cart;
     const [removed, setRemoved] = useState<Removed | null>(null);
 
     const remove = (item: CartItem) => {
@@ -34,7 +34,7 @@ export default function Cart({ cart, subtotal }: Props) {
     const restore = () => {
         if (removed) {
             router.post(
-                `/cart/items/${removed.product_id}/update`,
+                `/cart/items/${removed.product_id}/restore`,
                 { quantity: removed.quantity },
                 { preserveScroll: true, preserveState: true },
             );
@@ -48,7 +48,7 @@ export default function Cart({ cart, subtotal }: Props) {
             <div className="mx-auto w-full max-w-5xl px-5 py-10 sm:px-8">
                 <h1 className="font-display text-6xl leading-none font-black uppercase">Your crate</h1>
 
-                {cart.length === 0 ? (
+                {cartItems.length === 0 ? (
                     <div className="py-20 text-center">
                         <p className="font-display text-3xl font-bold uppercase">Nothing packed yet</p>
                         <Link
@@ -61,7 +61,7 @@ export default function Cart({ cart, subtotal }: Props) {
                 ) : (
                     <>
                         <p role="status" className="sr-only">
-                            {cart.length} {cart.length === 1 ? 'line' : 'lines'}, subtotal {money(subtotal)}
+                            {cartItems.length} {cartItems.length === 1 ? 'line' : 'lines'}, subtotal {money(subtotal)}
                         </p>
 
                         {removed && (
@@ -78,7 +78,7 @@ export default function Cart({ cart, subtotal }: Props) {
                         )}
 
                         <ul className="mt-6 divide-y divide-navy/15 border-y border-navy/15">
-                            {cart.map((item) => (
+                            {cartItems.map((item: CartItem) => (
                                 <li key={item.product_id} className="flex gap-4 py-5">
                                     <Link href={`/products/${item.slug}`} className="shrink-0">
                                         <img

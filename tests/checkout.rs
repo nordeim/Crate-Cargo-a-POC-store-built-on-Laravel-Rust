@@ -52,7 +52,7 @@ async fn checkout_with_an_empty_cart_redirects_to_checkout_with_an_error(app: Ap
         .assert_ok()
         .assert_inertia()
         .component("Store/Checkout")
-        .has_count("cart", 0)
+        .has_count("cart.items", 0)
         .flash("error", "Your cart is empty.");
 
     app.assert_database_count("orders", 0).await;
@@ -330,7 +330,7 @@ async fn checkout_rejects_quantities_above_live_stock(app: Application) -> larav
     page.assert_ok()
         .assert_inertia()
         .component("Store/Checkout")
-        .equals("cart.0.quantity", 3)
+        .equals("cart.items.0.quantity", 3)
         .flash("error", "Only 2 left in stock for Enamel Camp Mug.");
 
     app.assert_database_count("orders", 0).await;

@@ -71,7 +71,7 @@ async fn adding_a_product_flashes_a_confirmation_and_updates_the_shared_count(ap
         .assert_ok()
         .assert_inertia()
         .component("Store/Show")
-        .equals("cartCount", 1)
+        .equals("cart.count", 1)
         .flash("toast", "Enamel Camp Mug added to your cart.");
 
     Ok(())
@@ -92,7 +92,7 @@ async fn adding_a_sold_out_product_is_blocked(app: Application) -> laravel::Resu
     response
         .assert_inertia()
         .component("Store/Show")
-        .equals("cartCount", 0)
+        .equals("cart.count", 0)
         .flash("error", "Sold out — Desk Brush is not available right now.");
 
     app.assert_database_count("cart_items", 0).await;
@@ -187,16 +187,16 @@ async fn show_renders_live_cart_lines_and_subtotal(app: Application) -> laravel:
         .assert_ok()
         .assert_inertia()
         .component("Store/Cart")
-        .has_count("cart", 1)
-        .equals("cart.0.product_id", product.id)
-        .equals("cart.0.name", "Enamel Camp Mug")
-        .equals("cart.0.slug", "enamel-camp-mug")
-        .equals("cart.0.price_cents", 2400)
-        .equals("cart.0.stock", 10)
-        .equals("cart.0.quantity", 2)
-        .equals("cart.0.line_total_cents", 4800)
-        .equals("subtotal", 4800)
-        .equals("cartCount", 2);
+        .has_count("cart.items", 1)
+        .equals("cart.items.0.product_id", product.id)
+        .equals("cart.items.0.name", "Enamel Camp Mug")
+        .equals("cart.items.0.slug", "enamel-camp-mug")
+        .equals("cart.items.0.price_cents", 2400)
+        .equals("cart.items.0.stock", 10)
+        .equals("cart.items.0.quantity", 2)
+        .equals("cart.items.0.line_total_cents", 4800)
+        .equals("cart.subtotal", 4800)
+        .equals("cart.count", 2);
 
     Ok(())
 }
@@ -208,9 +208,9 @@ async fn show_renders_an_empty_cart(app: Application) {
         .assert_ok()
         .assert_inertia()
         .component("Store/Cart")
-        .has_count("cart", 0)
-        .equals("subtotal", 0)
-        .equals("cartCount", 0);
+        .has_count("cart.items", 0)
+        .equals("cart.subtotal", 0)
+        .equals("cart.count", 0);
 }
 
 #[laravel::test]
@@ -223,9 +223,9 @@ async fn show_reflects_a_price_change_made_after_the_line_was_added(app: Applica
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("cart.0.price_cents", 1500)
-        .equals("cart.0.line_total_cents", 3000)
-        .equals("subtotal", 3000);
+        .equals("cart.items.0.price_cents", 1500)
+        .equals("cart.items.0.line_total_cents", 3000)
+        .equals("cart.subtotal", 3000);
 
     Ok(())
 }
@@ -246,10 +246,10 @@ async fn show_drops_a_line_whose_product_was_deleted(app: Application) -> larave
         .assert_ok()
         .assert_inertia()
         .component("Store/Cart")
-        .has_count("cart", 1)
-        .equals("cart.0.product_id", kept.id)
-        .equals("subtotal", 2400)
-        .equals("cartCount", 1);
+        .has_count("cart.items", 1)
+        .equals("cart.items.0.product_id", kept.id)
+        .equals("cart.subtotal", 2400)
+        .equals("cart.count", 1);
 
     app.assert_database_has("cart_items", json!({ "product_id": kept.id, "quantity": 1 }))
         .await;
@@ -272,9 +272,9 @@ async fn show_clears_the_cart_when_every_product_was_deleted(app: Application) -
         .assert_session_missing("cart")
         .assert_inertia()
         .component("Store/Cart")
-        .has_count("cart", 0)
-        .equals("subtotal", 0)
-        .equals("cartCount", 0);
+        .has_count("cart.items", 0)
+        .equals("cart.subtotal", 0)
+        .equals("cart.count", 0);
 
     app.assert_database_count("cart_items", 0).await;
 
@@ -487,7 +487,101 @@ async fn the_shared_cart_count_sums_every_line_on_a_catalog_page(app: Applicatio
         .assert_ok()
         .assert_inertia()
         .component("Store/Index")
-        .equals("cartCount", 5);
+        .equals("cart.count", 5);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn restoring_a_removed_line_recreates_it_at_its_previous_quantity(app: Application) -> laravel::Result<()> {
+    let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+
+    // Establish the cart, remove the line, then undo via the restore command.
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 3)]))
+        .await;
+
+    app.post(format!("/cart/items/{}/remove", product.id))
+        .from("/cart")
+        .with_cookies_from(&opened)
+        .await
+        .assert_redirect_back();
+
+    app.assert_database_count("cart_items", 0).await;
+
+    app.post(format!("/cart/items/{}/restore", product.id))
+        .from("/cart")
+        .with_cookies_from(&opened)
+        .form(json!({ "quantity": 3 }))
+        .await
+        .assert_redirect_back();
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 3 }),
+    )
+    .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn restoring_clamps_to_live_stock_when_it_dropped_after_the_removal(app: Application) -> laravel::Result<()> {
+    let mut product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 4)]))
+        .await;
+
+    app.post(format!("/cart/items/{}/remove", product.id))
+        .from("/cart")
+        .with_cookies_from(&opened)
+        .await
+        .assert_redirect_back();
+
+    // Stock dropped to 2 while the line was removed; the undo restores what
+    // can actually be packed, never more.
+    update!(product { stock: 2 }).await?;
+
+    app.post(format!("/cart/items/{}/restore", product.id))
+        .from("/cart")
+        .with_cookies_from(&opened)
+        .form(json!({ "quantity": 4 }))
+        .await
+        .assert_redirect_back();
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 2 }),
+    )
+    .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn restoring_a_line_that_still_exists_sets_its_quantity(app: Application) -> laravel::Result<()> {
+    let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .await;
+
+    app.post(format!("/cart/items/{}/restore", product.id))
+        .from("/cart")
+        .with_cookies_from(&opened)
+        .form(json!({ "quantity": 5 }))
+        .await
+        .assert_redirect_back();
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 5 }),
+    )
+    .await;
 
     Ok(())
 }

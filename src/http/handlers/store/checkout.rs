@@ -5,7 +5,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::http::handlers::store::cart::{self, current_cart, lock_cart, product_id_i64, resolve};
+use crate::http::handlers::store::cart::{self, current_cart, lock_cart, product_id_i64};
 use crate::models::{CartItem, Order, OrderItem, Product};
 
 /// Session key holding the id of the order this session placed last. Order
@@ -73,18 +73,14 @@ fn build_snapshots(lines: &[CartItem], products: &HashMap<u64, Product>) -> Resu
     Ok(snapshots)
 }
 
-/// The focused checkout step: the resolved crate next to the short form.
+/// The focused checkout step: the resolved crate arrives through the shared
+/// prop (one resolve per request, one shape everywhere); the page adds
+/// nothing of its own.
 pub async fn create(session: Session) -> laravel::Result<Page> {
-    let cart = current_cart(&session).await?;
-    let resolved = resolve(cart.id).await?;
+    // Touch the cart so a legacy session cart is imported before rendering.
+    current_cart(&session).await?;
 
-    Ok(inertia::render(
-        "Store/Checkout",
-        props! {
-            cart => resolved.items,
-            subtotal => resolved.subtotal,
-        },
-    ))
+    Ok(inertia::render("Store/Checkout", props! {}))
 }
 
 pub async fn store(session: Session, Valid(input): Valid<CheckoutInput>) -> laravel::Result<Redirect> {

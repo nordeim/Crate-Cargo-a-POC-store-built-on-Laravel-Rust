@@ -57,7 +57,7 @@ export default function CrateDrawer({ open, cart, onClose }: CrateDrawerProps) {
     };
 
     const restore = () => {
-        if (removed) post(`/cart/items/${removed.product_id}/update`, { quantity: removed.quantity });
+        if (removed) post(`/cart/items/${removed.product_id}/restore`, { quantity: removed.quantity });
         setRemoved(null);
     };
 

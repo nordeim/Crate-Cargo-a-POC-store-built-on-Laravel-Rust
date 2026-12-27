@@ -9,6 +9,7 @@ pub fn routes(route: &mut Router) {
     route.get("/cart", cart::show);
     route.post("/cart/items/{product}", cart::add);
     route.post("/cart/items/{product}/update", cart::update);
+    route.post("/cart/items/{product}/restore", cart::restore);
     route.post("/cart/items/{product}/remove", cart::remove);
     // Checkout writes orders and consumes stock: bound it well below what a
     // human needs, in its own bucket so it never shares budget with the

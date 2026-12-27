@@ -20,29 +20,30 @@ The POC exercises the parts of the framework that matter for a real store before
 
 - Typed models and compile-time-checked queries
 - Inertia page rendering with no REST or GraphQL API
-- Server-side session state for the cart
+- A database-backed cart with row-lock serialisation (concurrent requests for one session cannot lose updates)
+- Inventory-safe checkout: stock is consumed by conditional decrements inside the order's transaction
+- Idempotent checkout: a repeated submit maps back to the order its key already created
 - Typed request validation; Inertia/browser validation failures redirect back with field errors (not 422; 422 is JSON-only)
-- Forward-only migrations and a seeded catalog
-- Order and order-item persistence
+- Forward-only migrations, CHECK constraints for domain invariants, and a seeded catalog
+- Order and order-item persistence with receipt pages scoped to the placing session
 
-It intentionally stops before authentication, stock reservation, payments, and admin CRUD. Those are listed in [Roadmap](#roadmap).
+It intentionally stops before authentication, payments, and admin CRUD. Those are listed in [Roadmap](#roadmap).
 
 ---
 
 ## Features
 
-- **Product catalog** — seeded products with name, description, price, stock, and optional image.
-- **Catalog tools** — live client-side search, price/name sorting, and an in-stock filter; no backend round-trips.
-- **Product detail page** — per-product route with breadcrumbs, spec ledger, and a sticky purchase panel.
-- **Session cart** — add, update quantity, and remove items without an API layer.
-- **Stepper-driven cart** — quantity steppers submit on change (typed edits debounce); stepping below 1 removes the line.
-- **Undo removals** — removing a line offers an in-browser undo that re-adds the item at its previous quantity, purely client-side over existing endpoints.
-- **Stock-aware cart** — blocks adding more than available stock; shows “Sold out” when stock is zero.
-- **Free-shipping meter** — cosmetic progress meter toward a $50 free-shipping line (the POC collects no payment).
-- **Checkout** — validates name and email, creates an `orders` row and `order_items` rows, clears the cart, and redirects to the confirmation page.
-- **Order confirmation** — receipt-style page with a stamped "Packed" seal, waybill reference, and a line-items ledger.
-- **Toast and validation feedback** — floating auto-dismissing toasts with progress bar, persistent error toasts, Inertia flash messages, and field-level errors.
-- **Motion & polish** — staggered card entry, stamp-press buttons, cart badge pop, page transitions; all behind `prefers-reduced-motion` and `(hover: hover)` guards.
+- **Product catalog** — seeded products with name, description, price, stock, and a photograph each; search, sort and in-stock filters live in the URL so Back/Forward restore the exact view.
+- **Product detail page** — per-product colour field, one price, one action, honest stock line, and a facts list.
+- **Database-backed cart** — `carts`/`cart_items` tables keyed by session; every mutation takes a row lock in a transaction, so parallel requests (double taps, multiple tabs) cannot lose updates. A legacy session cart migrates automatically on its next request.
+- **Crate drawer** — the cart is a slide-over on every page (native `<dialog>`: focus trap, Escape, backdrop) plus a full `/cart` view; steppers keep keyboard focus at the cap (`aria-disabled`, never `disabled`), typed edits debounce and can never submit twice, and removals offer an inline Undo that receives focus.
+- **Stock-aware everywhere** — one ceiling (`min(stock, 99)`) for add, update and checkout; sold-out and scarcity copy tells the truth.
+- **Inventory-safe checkout** — stock is consumed by conditional decrements inside the order's transaction; two buyers cannot both take the last unit.
+- **Idempotent checkout** — one key per checkout page view; a repeated submit returns the order that already exists. `POST /checkout` is rate-limited (10/minute).
+- **Private receipts** — `/orders/{id}` renders only for the session that placed the order; guessing sequential ids gets a 404.
+- **Order confirmation** — "Order received" copy with a `CC-NNNN` reference and a snapshot ledger; no fulfilment claims the domain can't honour.
+- **Toast feedback** — keyed by visit identity so identical messages always announce again; successes carry a View-crate action, errors persist until dismissed.
+- **Motion & polish** — staggered card entry, drawer slide, cart badge pop — entrances only, behind `prefers-reduced-motion` and `(hover: hover)` guards.
 - **No API boilerplate** — handlers return `inertia::render("Store/Index", props! { ... })` directly.
 
 ---
@@ -374,14 +375,16 @@ All routes are web routes. They automatically receive sessions, encrypted cookie
 |---|---|---|---|---|
 | GET | `/` | `store::products::index` | `Store/Index` | List products |
 | GET | `/products/{product}` | `store::products::show` | `Store/Show` | Product detail |
-| GET | `/cart` | `store::cart::show` | `Store/Cart` | Cart with subtotal |
+| GET | `/cart` | `store::cart::show` | `Store/Cart` | Full crate view with steppers and undo |
 | POST | `/cart/items/{product}` | `store::cart::add` | — | Add one unit, redirect back |
-| POST | `/cart/items/{product}/update` | `store::cart::update` | — | Set quantity, redirect back |
+| POST | `/cart/items/{product}/update` | `store::cart::update` | — | Set quantity (1..=min(stock, 99)), redirect back |
+| POST | `/cart/items/{product}/restore` | `store::cart::restore` | — | Undo a removal: recreate/set the line at the given quantity (clamped to live stock) |
 | POST | `/cart/items/{product}/remove` | `store::cart::remove` | — | Remove line, redirect back |
-| POST | `/checkout` | `store::checkout::store` | — | Create order and items, redirect to confirmation |
-| GET | `/orders/{order}` | `store::checkout::show` | `Store/Order` | Order confirmation |
+| GET | `/checkout` | `store::checkout::create` | `Store/Checkout` | Focused checkout step (summary + form) |
+| POST | `/checkout` | `store::checkout::store` | — | Idempotent, stock-consuming order placement (10/min rate limit) |
+| GET | `/orders/{order}` | `store::checkout::show` | `Store/Order` | Receipt — session-scoped (404 for other sessions) |
 
-Cart mutations use `Redirect::back()` with an Inertia flash toast. Checkout validation failures redirect back with field-level errors attached.
+Cart mutations use `Redirect::back()` with an Inertia flash toast and run inside a transaction that locks the session's cart row. Checkout validation failures redirect back with field-level errors attached; stock shortages reject with the live stock and refund any partial decrements.
 
 ---
 
@@ -433,37 +436,33 @@ crate-and-cargo/
 
 ## Design System
 
-The storefront uses a bespoke **"Field Goods / cargo manifest"** design direction — warm bone-paper ground, ink type, oxide-red accent, kraft muted tones, hard offset "stamp" shadows, and an asymmetric editorial grid. Tailwind CSS v4 is configured in CSS via `@theme` in `resources/css/app.css`; there is **no `tailwind.config.js`**.
+The storefront uses the **"loading dock, squared"** direction — a deep ink-navy stage, warm bone ground, one sun-yellow accent, per-product colour fields, and flat squared surfaces (no shadows, no radii). Motion is entrance-only and reduced-motion safe. Tailwind CSS v4 is configured in CSS via `@theme` in `resources/css/app.css`; there is **no `tailwind.config.js`**.
 
 ### Color tokens
 
 | Token | Hex | Usage |
 |---|---|---|
-| `--color-paper` | `#f4efe6` | Ground / page background |
-| `--color-paper-deep` | `#e9e1d2` | Elevated surfaces |
-| `--color-ink` | `#1a1815` | Primary text, rules, shadows |
-| `--color-ink-soft` | `#4c463c` | Secondary text |
-| `--color-oxide` | `#b33a1a` | Accent, progress bar |
-| `--color-kraft` | `#d9cdbb` | Muted surfaces |
-| `--color-forest` | `#2f5d3a` | Success |
-| `--color-crimson` | `#9b2c1f` | Error |
-
-### Shadow tokens
-
-| Token | Value | Usage |
-|---|---|---|
-| `--shadow-hard` | `4px 4px 0 var(--color-ink)` | Stamp shadow on cards/entries |
-| `--shadow-hard-lg` | `6px 6px 0 var(--color-ink)` | Larger stamp shadow |
+| `--color-navy` | `#0c1530` | Primary text, header, primary buttons |
+| `--color-navy-deep` | `#080d1e` | Hover state for navy surfaces |
+| `--color-navy-soft` | `#59627a` | Secondary text |
+| `--color-bone` | `#f7f5ef` | Ground / page background |
+| `--color-bone-deep` | `#edeae1` | Elevated surfaces (summary aside, image fallbacks) |
+| `--color-sun` | `#f4bf2a` | Single accent: CTA highlights, focus rings, undo actions |
+| Per-product | `lib/catalog-craft.ts` | Tile colour + paired ink, sampled from each product photograph |
 
 ### Typography
 
 | Face | Usage | Fallback stack |
 |---|---|---|
-| Instrument Serif (self-hosted, woff2, OFL) | Display headings | `ui-serif, Georgia, 'Times New Roman', serif` |
-| Archivo (self-hosted, woff2, OFL) | Body text | `ui-sans-serif, system-ui, sans-serif` |
-| System mono | Manifest labels | `ui-monospace, 'SFMono-Regular', 'Menlo', 'Consolas', 'Liberation Mono', monospace` |
+| Big Shoulders Variable (self-hosted, woff2, OFL) | Display headings, prices | `'Arial Narrow', 'Oswald', sans-serif` |
+| Instrument Sans Variable (self-hosted, woff2, OFL) | Body text | `ui-sans-serif, system-ui, sans-serif` |
+| System mono | True metadata only | `ui-monospace, 'SFMono-Regular', 'Menlo', 'Consolas', 'Liberation Mono', monospace` |
 
 Fonts are self-hosted under `public/fonts/` with license files (`public/fonts/OFL-*.txt`); there are no runtime external font requests. Vite Plus scans `resources/js` for used Tailwind classes and ignores `src/`, `storage/`, `target/`, `skills/`, `docs/`, `.agent/`, `.agents/`, `.toolchain/`.
+
+### Copy policy
+
+Interface copy must tell the truth about domain state: "Order received" (never "Packed" or "Shipped"), stock and sold-out language from live values, and no shipping or fulfilment promises — the demo processes no payments and ships nothing, and the checkout says so at the point of decision.
 
 
 ---
@@ -564,13 +563,13 @@ This is a POC. The following are **known and intentional**:
 
 ## Roadmap
 
-- [ ] Authentication — registration, login, logout, password reset
-- [ ] Stock reservation and decrement inside a checkout transaction
+- [ ] Authentication — registration, login, logout, password reset (receipts are session-scoped until then)
+- [x] Stock decrement inside a checkout transaction (immediate consumption, not reservation)
 - [ ] Admin product CRUD
 - [ ] Payment provider integration
 - [ ] Order history for signed-in customers
 - [ ] Email receipt via Laravel Rust notifications
-- [x] Feature tests with `#[laravel::test]`
+- [x] Feature tests with `#[laravel::test]` (64 and growing)
 - [ ] SSR build and SEO metadata using `laravel::head`
 - [x] CI workflow running `cargo check`, `cargo test`, and `npm run check`
 
@@ -611,7 +610,7 @@ For framework-level questions, use the [Laravel Rust documentation](https://lara
 
 ## License
 
-MIT. See `LICENSE` for the full text.
+MIT. See [`LICENSE.md`](LICENSE.md) for the full text.
 
 ---
 
@@ -628,8 +627,8 @@ MIT. See `LICENSE` for the full text.
 
 These items are tracked for the next work session:
 
-1. **Replace `<your-org>`** in the clone URL (L97) with the real repository path.
-2. **Add `docs/screenshot.png`** once the UI is stable, then reference it in the top section with `![Crate & Cargo storefront](docs/screenshot.png)`.
+1. **Replace `<your-org>`** in the clone URL with the real repository path.
+2. **Retake `docs/screenshot.png`** — the current one shows the previous UI — then reference it in the top section with `![Crate & Cargo storefront](docs/screenshot.png)`.
 
 Already done in prior commits:
 - Seeder command confirmed (`laravel db:seed store`).

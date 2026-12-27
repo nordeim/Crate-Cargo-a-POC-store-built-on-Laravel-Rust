@@ -97,7 +97,11 @@ The app runs in `crate-cargo-app-ssh` (image `nordeim/laravel-rust-vite-demo-app
 - Factories live **beside models** (`#[factory(Product)]` in `src/models/product.rs`), re-exported from `src/models/mod.rs`. No `database/factories/` directory.
 - IDs are `u64`; money is `big_integer` + `i64`; stock/quantity is `integer` + `u32`. Never `f64` for money.
 - `#[default]` on a field lets `create!` omit a DB-defaulted column (e.g. `Order.status` defaults to `"pending"`).
-- Filtering uses typed columns (`Product::query().filter(Product::stock.eq(..))`), not string column names.
+- Filtering uses typed columns (`Product::query().filter(Product::stock.eq(..))`), not string column names. Batch reads with `.is_in(vec_of_u64)` — typed columns want values of the column's own type (`u64` for ids), not `i64`.
+- Serialise mutations: `Model::query().filter(...).lock_for_update()` inside `db::transaction` takes row locks; `.decrement(col, n)` returns affected rows (a conditional `.filter(stock.ge(qty)).decrement(...)` returning 0 means contention — handle it).
+- `db::is_unique_violation(&error)` detects unique-index collisions (idempotency retries, create-or-fetch races). Treat a violation as "someone else created it" and re-query.
+- `Throttle::per_minute(n).bucket("name")` on a route; buckets isolate counters. With `trust_proxies`, guests are keyed by the forwarded client IP.
+- CHECK constraints in migrations: `table.check("name", col("x").ge(0))` — the database enforces invariants the typed models only guard on application paths.
 - Seeder: `#[seeder(store, without_events)] pub async fn store()`; register with `mod store; pub use store::store;`; idempotent early return if products exist.
 - Migrations are forward-only, compiled into the binary via `build.rs`; never edit a ran migration — add a new one.
 - `inertia::flash("toast", "...")?` before a redirect; `usePage().flash` is `unknown` — narrow with `typeof === "string"`.
@@ -106,14 +110,19 @@ The app runs in `crate-cargo-app-ssh` (image `nordeim/laravel-rust-vite-demo-app
 
 ## Frontend (React 19 + TypeScript + Tailwind v4 + Inertia)
 
+- **Persistent layout**: every page assigns `Page.layout = (page) => <StoreLayout>{page}</StoreLayout>` so the shell (header, crate drawer, toast host) stays mounted across navigation — feedback and undo must survive page changes.
 - Use Inertia's `<Link>` for internal navigation, never raw `<a href>`.
-- Use `<Form>`/`useForm` for submissions, never raw `<form>`.
-- Type every page's props explicitly to match Rust `props! { ... }`; shared types in `resources/js/types/store.ts`.
+- Use `<Form>`/`useForm` for submissions (`router.post` is fine for imperative mutations inside components, e.g. steppers).
+- Type every page's props explicitly to match Rust `props! { ... }`; shared types in `resources/js/types/store.ts`. The whole resolved cart arrives as the shared `cart` prop (`{ count, subtotal, items }`) — read it, never refetch it.
 - Tailwind v4: configure tokens in `resources/css/app.css` via `@import "tailwindcss";` + `@theme`. **Do not create `tailwind.config.js`**.
-- Money formatting client-only via `resources/js/lib/money.ts`.
-- Fonts self-hosted under `public/fonts/` (`Instrument Serif` + `Archivo`, SIL OFL) — no external font requests; `resources/views/app.html` has no `fonts.bunny.net` links.
+- Money formatting client-only via `resources/js/lib/money.ts` (`formatMoney`/`money`).
+- Fonts self-hosted under `public/fonts/` (`Big Shoulders Variable` display + `Instrument Sans Variable` body, SIL OFL) — no external font requests; `resources/views/app.html` has no `fonts.bunny.net` links.
+- **Design direction "the loading dock, squared"**: navy/bone/sun tokens, per-product colour fields from `lib/catalog-craft.ts` (illustrative content — replace with server props when the catalog gains real material/dimension columns), flat surfaces (no shadows, no radii), motion limited to entrances under `motion-safe:`.
+- **Honest copy**: states must match the domain — "Order received", not "Packed"; stock/sold-out language only; no shipping or fulfilment promises.
 - Tailwind v4 traps: avoid `space-y-*` + child `mt-*`; no `shadow-sm`; `hover:` only under `(hover:hover)` — use the `hovers:` / `group-hovers:` custom variants defined in `resources/css/app.css`; standalone transform properties, not `transform`; full color values (bare HSL resolves transparent); gradients interpolate in oklab.
-- Flash feedback renders as floating toasts (`ToastStack`), auto-dismissing for success and persistent for errors; cart removals stash an undo payload via `lib/undo.ts` before submitting.
+- **Toasts** (`ToastStack`) are keyed by visit identity — identical messages always re-announce; successes carry a View-crate action, errors persist until dismissed. **Undo** is inline: the drawer/cart removals show an Undo banner that receives focus (no global success listeners, no `sessionStorage`).
+- **Steppers** (`LineStepper`): `aria-disabled` (never `disabled`) so focus never drops at the cap; one `apply` path cancels pending debounces so a typed edit submits once; per-line errors beside the input only.
+- Cart mutations pass `preserveScroll` + `preserveState` — the page never jumps on add/update.
 
 ---
 
@@ -122,27 +131,33 @@ The app runs in `crate-cargo-app-ssh` (image `nordeim/laravel-rust-vite-demo-app
 - Feature tests in `tests/`, organised by resource: `tests/cart.rs`, `tests/checkout.rs`, `tests/models.rs`, `tests/products.rs`, `tests/seeders.rs`.
 - `refresh_database()` enabled in `src/testing.rs` — every test runs in a rolled-back transaction on an isolated copy. No manual table cleanup; schema belongs in migrations.
 - Create records inline with factories (`Product::factory().count(3).create().await?`); never hardcode auto-increment IDs.
-- Seed cart in tests with `with_session(json!({ "cart": [{ "product_id": id, "quantity": n }] }))`; assert with `assert_session_where("cart", \|lines: Vec<CartLine>\| ...)`.
+- **Seeding a cart in tests** uses the legacy session key, which the migration bridge imports into the database cart on the next request: seed with `with_session(json!({ "cart": [...] }))`, then make a warm-up request (e.g. `app.get("/cart")`) and carry `with_cookies_from(&response)` on subsequent posts — validation-failing requests never reach the handler, so the cart must exist first. Assert cart state on the **database** (`app.assert_database_has("cart_items", ...)`), not the session.
+- Receipt pages are session-scoped: after a `post("/checkout")` that places an order, follow-up `get("/orders/{id}")` needs `with_cookies_from(&checkout_response)`.
+- `refresh_database` rolls tests back on the live database's isolated copies, and PostgreSQL sequences do not roll back: every test run leaves gaps in the live `orders_id_seq`. Gaps are expected and harmless — never "fix" them, and never assert on order-id sequences being dense.
+- Inertia **error pages** receive `props.error = { status, message }` — not a `status` prop. They render outside the persistent layout and must bring their own chrome.
 - Fake subsystems with a named binding: `let queue = queue::fake();` (not `let _ =`).
 - Tests assert behaviour (response, redirect, DB state, Inertia page/props), not framework internals.
 
 ---
 
-## Domain rules (preserved from AGENTS.md)
+## Domain rules
 
 - Money: integer cents everywhere; client formatting only.
-- Stock is advisory — never decremented at checkout.
-- Cart is session-scoped (`Vec<CartLine> { product_id: u64, quantity: u32 }` under `"cart"`), live-resolved each request.
+- **Stock is consumed at checkout**: conditional `UPDATE ... WHERE stock >= qty` decrements inside the order's transaction, in stable product order; a shortage refunds what the attempt took and rejects with the live stock. Two buyers cannot both take the last unit.
+- **The cart is database-backed** (`carts` keyed by `session_id`, lines in `cart_items` with a unique `(cart_id, product_id)` and a `1..=99` CHECK). The `carts` row is the lock anchor: every mutation (`add`/`update`/`remove`/`checkout`) takes `lock_for_update` inside a transaction, so concurrent requests for one session serialise. A legacy session-stored cart (key `"cart"`) is imported into the database cart on its next request.
+- One ceiling everywhere: `cart::max_quantity(stock) = min(stock, 99)` for add, update and checkout.
+- **Checkout is idempotent**: `orders.idempotency_key` is unique; the checkout page generates `crypto.randomUUID()` per view, and a repeated submit routes back to the order its key created. `POST /checkout` is throttled to 10/minute in its own bucket.
+- **Order receipts are session-scoped**: `placed_order_id` in the session gates `/orders/{id}` — a stranger guessing a sequential id gets 404. There is no auth yet, so the session *is* the ownership check.
 - Order items are a snapshot (`product_name`, `unit_price_cents`); do not join back to `products`.
 - Order status starts `"pending"`; no payment provider, no status transition.
-- Checkout is not idempotent (double-submit before first response is not guarded).
+- Copy must tell the truth: the confirmation says "Order received" — never "Packed" or shipping promises the domain cannot honour.
 - Seeder is idempotent — `laravel db:seed store` returns early if products exist.
 
 ---
 
 ## Known limitations (intentional — do not silently fix)
 
-No authentication, no payments, no stock reservation, no admin CRUD, no order history or email receipts. Order confirmation URLs are guessable (sequential IDs). Beta API surface may drift before 1.0. Forward-only migrations — no down path.
+No authentication (the session is the only ownership check), no payments, no stock *reservation* (immediate decrement instead), no admin CRUD, no order history or email receipts. Beta API surface may drift before 1.0. Forward-only migrations — no down path. The old "stock is advisory" and "checkout is not idempotent" limitations were resolved in the robustness rework — do not reintroduce them.
 
 ---
 

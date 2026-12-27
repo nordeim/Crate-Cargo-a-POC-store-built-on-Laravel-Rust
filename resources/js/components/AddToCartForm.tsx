@@ -49,6 +49,7 @@ export default function AddToCartForm({
             <button
                 type="button"
                 onClick={add}
+                aria-label={text}
                 aria-disabled={pending}
                 className="min-h-11 border-2 border-current px-5 font-semibold transition-colors hovers:bg-bone hovers:text-navy aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
             >

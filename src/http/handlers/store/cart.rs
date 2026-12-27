@@ -44,11 +44,14 @@ pub struct CartEntry {
     pub line_total_cents: i64,
 }
 
-/// The whole cart as the storefront needs it: display lines and subtotal.
+/// The whole cart as the storefront needs it — the one shape shared with
+/// every page and rendered by the full-crate view alike: total unit count,
+/// subtotal, and display lines.
 #[derive(Debug, Default, Serialize)]
 pub struct ResolvedCart {
-    pub items: Vec<CartEntry>,
+    pub count: u32,
     pub subtotal: i64,
+    pub items: Vec<CartEntry>,
 }
 
 pub(crate) fn product_id_i64(id: u64) -> i64 {
@@ -193,20 +196,32 @@ pub(crate) async fn resolve(cart_id: u64) -> laravel::Result<ResolvedCart> {
         });
     }
 
-    Ok(ResolvedCart { items, subtotal })
+    let count = items.iter().map(|item| item.quantity).sum();
+
+    Ok(ResolvedCart { count, subtotal, items })
 }
 
-/// Total number of units in the cart, without resolving products.
-pub(crate) async fn unit_count(cart_id: u64) -> laravel::Result<u32> {
-    let quantities: Vec<i32> = db::table("cart_items")
-        .filter(col("cart_id").eq(cart_id))
-        .pluck("quantity")
-        .await?;
+/// The cart as shared with every page. Fresh visitors get a pure read: no
+/// `carts` row is written for a session that never touched its cart. A
+/// session still carrying a *legacy* session-stored cart gets it imported
+/// once here — the one-time migration write.
+pub(crate) async fn shared_cart(session: &Session) -> laravel::Result<ResolvedCart> {
+    let legacy: Vec<CartLine> = session.get(CART_KEY).unwrap_or_default();
 
-    Ok(quantities
-        .iter()
-        .map(|quantity| u32::try_from(*quantity).unwrap_or_default())
-        .sum())
+    if !legacy.is_empty() {
+        let cart = current_cart(session).await?;
+
+        return resolve(cart.id).await;
+    }
+
+    match Cart::query()
+        .filter(Cart::session_id.eq(session.id()))
+        .first()
+        .await?
+    {
+        Some(cart) => resolve(cart.id).await,
+        None => Ok(ResolvedCart::default()),
+    }
 }
 
 /// Lock the cart's anchor row inside a transaction, serialising every
@@ -220,17 +235,13 @@ pub(crate) async fn lock_cart(cart_id: u64) -> laravel::Result<Cart> {
         .or_abort(404)
 }
 
+/// The full crate view. The cart itself arrives through the shared prop
+/// (one resolve per request, one shape everywhere); the page adds nothing.
 pub async fn show(session: Session) -> laravel::Result<Page> {
-    let cart = current_cart(&session).await?;
-    let resolved = resolve(cart.id).await?;
+    // Touch the cart so a legacy session cart is imported before rendering.
+    current_cart(&session).await?;
 
-    Ok(inertia::render(
-        "Store/Cart",
-        props! {
-            cart => resolved.items,
-            subtotal => resolved.subtotal,
-        },
-    ))
+    Ok(inertia::render("Store/Cart", props! {}))
 }
 
 enum AddOutcome {
@@ -309,6 +320,61 @@ impl UpdateCartItem {
 
         Ok(rules.field("quantity", [Rule::max_value(product.stock)]))
     }
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct RestoreCartItem {
+    // Structural bound only: live stock is enforced by the handler's clamp,
+    // so an undo after a stock drop lands on what can be packed instead of
+    // bouncing back at the user as a validation error.
+    #[validate(required, min_value(1), max_value(99))]
+    pub quantity: u32,
+}
+
+/// Undo for a removal: set the line to the quantity it had, creating it if
+/// the remove already deleted it. Clamped to live stock, so a restore after
+/// a stock drop lands on what can actually be packed. This is one atomic
+/// request — the add-then-update alternative is two round trips with a race
+/// between them.
+pub async fn restore(
+    product: Product,
+    session: Session,
+    Valid(input): Valid<RestoreCartItem>,
+) -> laravel::Result<Redirect> {
+    let cart = current_cart(&session).await?;
+    let quantity = max_quantity(product.stock).min(input.quantity);
+
+    db::transaction(async |_tx| -> laravel::Result<()> {
+        lock_cart(cart.id).await?;
+
+        let existing = CartLineModel::query()
+            .filter(CartLineModel::cart_id.eq(cart.id))
+            .filter(CartLineModel::product_id.eq(product.id))
+            .first()
+            .await?;
+
+        match existing {
+            Some(mut line) => {
+                update!(line { quantity }).await?;
+            }
+            None => {
+                if quantity > 0 {
+                    create!(CartLineModel {
+                        cart_id: cart.id,
+                        product_id: product.id,
+                        quantity,
+                    })
+                    .await?;
+                }
+            }
+        }
+
+        Ok(())
+    })
+    .await?;
+
+    Ok(Redirect::back())
 }
 
 pub async fn update(
