@@ -21,9 +21,14 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
-            middleware.web(|web| {
-                web.append(inertia::middleware(HandleInertiaRequests));
-            });
+            middleware
+                // cloudflared terminates TLS and reaches the backend through
+                // Docker's NAT, so honor X-Forwarded-* from any hop — redirects
+                // and absolute URLs then carry the public https scheme/host.
+                .trust_proxies(["*"])
+                .web(|web| {
+                    web.append(inertia::middleware(HandleInertiaRequests));
+                });
         })
 }
 

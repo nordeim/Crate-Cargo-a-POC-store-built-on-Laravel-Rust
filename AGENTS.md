@@ -102,6 +102,8 @@ No separate Vite dev server is needed.
 - Tailwind v4 traps: avoid `space-y-*` + child `mt-*`; no `shadow-sm`; `hover:` only under `(hover:hover)` — use the `hovers:` / `group-hovers:` custom variants defined in `resources/css/app.css`; standalone transform properties, not `transform`; full color values (bare HSL resolves transparent); gradients interpolate in oklab.
 - Flash feedback renders as floating toasts (`ToastStack`), auto-dismissing for success and persistent for errors; cart removals stash an undo payload via `lib/undo.ts` before submitting.
 - The backend caches the Vite manifest in memory — after `npm run build`, restart services (`./start_application_services.sh`) or the old assets keep being served.
+- The store is exposed at `https://crate-cargo.jesspete.shop` via a Cloudflare tunnel. `src/app.rs` sets `trust_proxies(["*"])` so the backend honors cloudflared's `X-Forwarded-Proto`/`X-Forwarded-Host` — without it, redirects resolve to `http://localhost` and browsers block them as mixed content (Inertia shows "Network error"). Removing that line breaks the external URL.
+- The container is recreated from its image on restart — it reverts `/app` to the image snapshot. After any container recreation, re-sync sources from the git repo and rebuild before verifying.
 
 ---
 
