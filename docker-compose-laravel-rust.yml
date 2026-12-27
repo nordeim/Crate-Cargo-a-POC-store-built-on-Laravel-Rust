@@ -3,28 +3,33 @@
 # Extends nordeim/laravel-rust-vite-demo-app:v1 with OpenSSH server/client
 # for direct key-based SSH access:
 #
+#   export SSH_PUB_KEY="$(cat ~/.ssh/id_ed25519_laravel_container.pub)"
 #   docker compose -f docker-compose-laravel-rust.yml up --build
+#
+# SSH_PUB_KEY is REQUIRED — no default key is baked in. The port is bound to
+# the host loopback only; publish it elsewhere deliberately.
 #
 # Then SSH in from the host:
 #
 #   ssh -p 2222 -i ~/.ssh/id_ed25519_laravel_container pete@localhost
 #
 # Ports:
-#   2222 -> container 2222  (SSH, key-only)
-#   8008 -> container 8008  (web backend)
+#   127.0.0.1:2222 -> container 2222  (SSH, key-only)
+#   8008           -> container 8008  (web backend)
 services:
   crate-and-cargo:
     build:
       context: .
       dockerfile: Dockerfile.ssh
       args:
-        # The host's public key is baked into /home/pete/.ssh/authorized_keys
-        SSH_PUB_KEY: "${SSH_PUB_KEY:-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICFfF8Uaid1IqSh0VhsqxAK5nb79r8D613MnGP16csS3 laravel-container}"
+        # REQUIRED. No default: baking a fixed key into the image would grant
+        # whoever holds its private key access to every container built from it.
+        SSH_PUB_KEY: "${SSH_PUB_KEY:?set SSH_PUB_KEY to the public key that should be authorized, e.g. export SSH_PUB_KEY=\"$(cat ~/.ssh/id_ed25519_laravel_container.pub)\"}"
     image: nordeim/laravel-rust-vite-demo-app:ssh
     container_name: crate-cargo-app-ssh
     ports:
-      - "2222:2222"   # SSH (key-based only)
-      - "8008:8008"   # Rust backend — serves app + frontend from public/build/
+      - "127.0.0.1:2222:2222"   # SSH (key-based only, loopback only)
+      - "8008:8008"             # Rust backend — serves app + frontend from public/build/
     environment:
       - SERVER_HOST=0.0.0.0
       - DATABASE_URL=postgres://postgres@127.0.0.1:5433/laravel

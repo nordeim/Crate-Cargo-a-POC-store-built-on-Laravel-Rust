@@ -27,9 +27,13 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/app/crate-Cargo-a-POC-store-built-on-Laravel-Rust}"
 cd "$APP_DIR"
 
-export RUSTUP_HOME="$PWD/.toolchain/rustup"
-export CARGO_HOME="$PWD/.toolchain/cargo"
-export PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH"
+# Legacy images ship the rootless toolchain under .toolchain/; the multi-stage
+# image ships only the release binary. Export the toolchain only when present.
+if [ -d "$PWD/.toolchain/cargo" ]; then
+    export RUSTUP_HOME="$PWD/.toolchain/rustup"
+    export CARGO_HOME="$PWD/.toolchain/cargo"
+    export PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH"
+fi
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -39,8 +43,13 @@ PGDATA="$PWD/.toolchain/pgdata"
 PGSOCK="$PWD/.toolchain/pgsock"
 PG_LOG="$PWD/.toolchain/pg.log"
 
-BACKEND_BIN="$PWD/target/release/crate-and-cargo"
-BACKEND_LOG="$PWD/.toolchain/backend.log"
+BACKEND_BIN="${BACKEND_BIN:-$PWD/target/release/crate-and-cargo}"
+# Multi-stage image ships the binary at the app root.
+if [ ! -x "$BACKEND_BIN" ] && [ -x "$PWD/crate-and-cargo" ]; then
+    BACKEND_BIN="$PWD/crate-and-cargo"
+fi
+mkdir -p "$PWD/.toolchain"
+BACKEND_LOG="${BACKEND_LOG:-$PWD/.toolchain/backend.log}"
 
 # ---------------------------------------------------------------------------
 # Ports (from .env / vite.config.ts)
@@ -48,14 +57,10 @@ BACKEND_LOG="$PWD/.toolchain/backend.log"
 PG_PORT=5433
 BACKEND_PORT=8008
 
-# Source .env if present so SERVER_PORT / DATABASE_URL overrides are honored.
-if [ -f .env ]; then
-    set -a
-    # shellcheck source=.env
-    source .env
-    set +a
-fi
-
+# NOTE: .env is deliberately NOT sourced here. Sourcing it as shell code is
+# an injection risk, and the framework reads .env itself. Only the port the
+# script health-checks is taken from the environment (SERVER_PORT), which the
+# operator can export before running this script or set in compose.
 BACKEND_PORT="${SERVER_PORT:-$BACKEND_PORT}"
 
 # ---------------------------------------------------------------------------
@@ -168,16 +173,21 @@ if ! "$PG_BIN_DIR/psql" -h 127.0.0.1 -p "$PG_PORT" -U postgres \
 fi
 
 # ---------------------------------------------------------------------------
-# Step 2: Start Rust backend
+# Step 2: Migrations + seed (both idempotent), then start Rust backend
 # ---------------------------------------------------------------------------
+export DATABASE_URL="${DATABASE_URL:-postgres://postgres@127.0.0.1:${PG_PORT}/laravel}"
+
+log "Running migrations (idempotent)..."
+"$BACKEND_BIN" migrate --force --no-interaction
+
+log "Seeding catalog (idempotent; returns early if products exist)..."
+"$BACKEND_BIN" db:seed store --force --no-interaction
+
 log "Starting Rust backend on port ${BACKEND_PORT}..."
 setsid env \
-    RUSTUP_HOME="$PWD/.toolchain/rustup" \
-    CARGO_HOME="$PWD/.toolchain/cargo" \
-    PATH="$PWD/.toolchain/cargo/bin:$PWD/.toolchain/laravel:$PATH" \
-    SERVER_HOST="0.0.0.0" \
-    DATABASE_URL="postgres://postgres@127.0.0.1:${PG_PORT}/laravel" \
-    "$BACKEND_BIN" > "$BACKEND_LOG" 2>&1 < /dev/null &
+    SERVER_HOST="${SERVER_HOST:-0.0.0.0}" \
+    DATABASE_URL="$DATABASE_URL" \
+    "$BACKEND_BIN" serve > "$BACKEND_LOG" 2>&1 < /dev/null &
 BACKEND_PID=$!
 
 wait_for_port "$BACKEND_PORT" "Rust backend" 30

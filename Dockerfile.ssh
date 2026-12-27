@@ -14,28 +14,24 @@ FROM nordeim/laravel-rust-vite-demo-app:v1
 # --- Switch to root to install packages and configure SSH ------------------
 USER root
 
+# OpenSSH only. No sudo: nothing at runtime needs it, and a root-equivalent
+# "rootless" user defeats the point of running as pete.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         openssh-server \
         openssh-client \
-        sudo \
-    && rm -rf /var/lib/apt/lists/* \
-    && echo "pete ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/pete \
-    && chmod 440 /etc/sudoers.d/pete
+    && rm -rf /var/lib/apt/lists/*
 
 # sshd privilege-separation directory
 RUN mkdir -p /var/run/sshd
-
-# Generate SSH host keys so sshd can start
-RUN ssh-keygen -A
 
 # --- sshd configuration: key-based auth only -------------------------------
 RUN sed -i 's/^#PubkeyAuthentication yes/PubkeyAuthentication yes/' /etc/ssh/sshd_config \
     && sed -i 's/^#PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config \
     && sed -i 's/^#PermitRootLogin prohibit-password/PermitRootLogin no/' /etc/ssh/sshd_config \
     && sed -i 's/^#Port 22/Port 2222/' /etc/ssh/sshd_config \
-    && sed -i 's|^#HostKey /etc/ssh/ssh_host_rsa_key|HostKey /etc/ssh/ssh_host_rsa_key|' /etc/ssh/sshd_config \
-    && sed -i 's|^#HostKey /etc/ssh/ssh_host_ecdsa_key|HostKey /etc/ssh/ssh_host_ecdsa_key|' /etc/ssh/sshd_config \
-    && sed -i 's|^#HostKey /etc/ssh/ssh_host_ed25519_key|HostKey /etc/ssh/ssh_host_ed25519_key|' /etc/ssh/sshd_config \
+    && sed -i 's|^#HostKey /etc/ssh/ssh_host_rsa_key|HostKey /home/pete/.ssh/host_keys/ssh_host_rsa_key|' /etc/ssh/sshd_config \
+    && sed -i 's|^#HostKey /etc/ssh/ssh_host_ecdsa_key|HostKey /home/pete/.ssh/host_keys/ssh_host_ecdsa_key|' /etc/ssh/sshd_config \
+    && sed -i 's|^#HostKey /etc/ssh/ssh_host_ed25519_key|HostKey /home/pete/.ssh/host_keys/ssh_host_ed25519_key|' /etc/ssh/sshd_config \
     && echo "" >> /etc/ssh/sshd_config \
     && echo "# Crate & Cargo — key-only SSH on port 2222" >> /etc/ssh/sshd_config \
     && echo "AuthorizedKeysFile .ssh/authorized_keys" >> /etc/ssh/sshd_config
@@ -51,10 +47,12 @@ RUN echo "${SSH_PUB_KEY}" > /home/pete/.ssh/authorized_keys \
     && chown pete:pete /home/pete/.ssh/authorized_keys \
     && chmod 600 /home/pete/.ssh/authorized_keys
 
-# Make host keys readable by pete (sshd runs as pete)
-RUN chown pete:pete /etc/ssh/ssh_host_rsa_key /etc/ssh/ssh_host_ecdsa_key /etc/ssh/ssh_host_ed25519_key \
-    && chmod 644 /etc/ssh/ssh_host_rsa_key.pub /etc/ssh/ssh_host_ecdsa_key.pub /etc/ssh/ssh_host_ed25519_key.pub \
-    && chmod 600 /etc/ssh/ssh_host_rsa_key /etc/ssh/ssh_host_ecdsa_key /etc/ssh/ssh_host_ed25519_key \
+# Host keys are generated at container start into this pete-owned directory
+# (see docker/start-sshd-and-app.sh), never baked into the image: every
+# container from this image gets its own host identity.
+RUN mkdir -p /home/pete/.ssh/host_keys \
+    && chown -R pete:pete /home/pete/.ssh/host_keys \
+    && chmod 700 /home/pete/.ssh/host_keys \
     && chown -R pete:pete /var/run/sshd
 
 # --- Install agent-browser + playwright-cli for E2E testing ---------------

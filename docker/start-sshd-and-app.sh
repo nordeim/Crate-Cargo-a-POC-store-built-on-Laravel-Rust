@@ -22,6 +22,18 @@ fi
 # Start sshd in the background (pete can bind to port 2222, >1024)
 # ---------------------------------------------------------------------------
 if [ -x /usr/sbin/sshd ]; then
+    # Host keys live in a pete-owned directory and are generated on first
+    # start, so each container gets its own host identity instead of sharing
+    # keys baked into the image.
+    HOST_KEY_DIR="$HOME/.ssh/host_keys"
+    if [ ! -f "$HOST_KEY_DIR/ssh_host_ed25519_key" ]; then
+        echo "[start-sshd-and-app] Generating SSH host keys..."
+        mkdir -p "$HOST_KEY_DIR"
+        chmod 700 "$HOST_KEY_DIR"
+        ssh-keygen -t rsa -b 3072 -f "$HOST_KEY_DIR/ssh_host_rsa_key" -N "" -q
+        ssh-keygen -t ecdsa -b 256 -f "$HOST_KEY_DIR/ssh_host_ecdsa_key" -N "" -q
+        ssh-keygen -t ed25519 -f "$HOST_KEY_DIR/ssh_host_ed25519_key" -N "" -q
+    fi
     echo "[start-sshd-and-app] Starting sshd on port 2222..."
     /usr/sbin/sshd -f /etc/ssh/sshd_config -D &
     SSHD_PID=$!

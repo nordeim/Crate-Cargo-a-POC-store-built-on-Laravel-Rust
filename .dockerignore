@@ -4,8 +4,19 @@
 skills/
 node_modules/
 
+# Secrets and local state must never enter an image layer:
+.env
+.env.*
+!.env.example
+.toolchain/
+
+# Redesign reference app (separate node_modules, own lockfile):
+mock_redesign_sample/
+
 # Build / cache artifacts that should never be copied into the container:
 target/
+public/build/
+public/hot
 .turbo/
 .pytest_cache/
 __pycache__/
