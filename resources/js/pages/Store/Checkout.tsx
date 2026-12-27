@@ -3,7 +3,7 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 
 import StoreLayout from '../../components/StoreLayout';
 import { money } from '../../lib/money';
-import type { CartItem, SharedCart, SharedProps } from '../../types/store';
+import type { CartItem, SharedCart, SharedProps, User } from '../../types/store';
 
 interface Props {}
 
@@ -17,11 +17,14 @@ export default function Checkout(_props: Props) {
     const { props } = usePage<SharedProps>();
     const cart = (props.cart ?? { count: 0, subtotal: 0, items: [] }) as SharedCart;
     const { items: cartItems, subtotal } = cart;
+    const user = (props.user ?? null) as User | null;
     const [key] = useState(() => crypto.randomUUID());
 
+    // Signed-in checkouts are prefilled from the account; the order will be
+    // saved to it, and the note below says so.
     const { data, setData, post, processing, errors, setError, clearErrors } = useForm({
-        customer_name: '',
-        customer_email: '',
+        customer_name: user?.name ?? '',
+        customer_email: user?.email ?? '',
         idempotency_key: key,
     });
 
@@ -75,6 +78,7 @@ export default function Checkout(_props: Props) {
                     <h1 className="font-display text-6xl leading-none font-black uppercase">Check out</h1>
                     <p className="bg-sun/40 px-4 py-3">
                         Demo store — no payment is processed and no goods are shipped.
+                        {user !== null && ' This order will be saved to your account.'}
                     </p>
                     <Field
                         id="customer_name"

@@ -517,11 +517,8 @@ async fn restoring_a_removed_line_recreates_it_at_its_previous_quantity(app: App
         .await
         .assert_redirect_back();
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 3 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 3 }))
+        .await;
 
     Ok(())
 }
@@ -552,11 +549,8 @@ async fn restoring_clamps_to_live_stock_when_it_dropped_after_the_removal(app: A
         .await
         .assert_redirect_back();
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 2 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 2 }))
+        .await;
 
     Ok(())
 }
@@ -577,11 +571,8 @@ async fn restoring_a_line_that_still_exists_sets_its_quantity(app: Application) 
         .await
         .assert_redirect_back();
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 5 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 5 }))
+        .await;
 
     Ok(())
 }

@@ -4,6 +4,10 @@ use laravel::time::Timestamp;
 #[model]
 pub struct Order {
     pub id: u64,
+    /// The account that placed this order, when placed signed in. Guest
+    /// orders are `None`; owners re-read their receipts from any session.
+    #[default]
+    pub user_id: Option<u64>,
     pub customer_name: String,
     pub customer_email: String,
     pub total_cents: i64,

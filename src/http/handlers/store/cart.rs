@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use laravel::db::{self, col};
+use laravel::db::{self, col, values};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -214,14 +214,28 @@ pub(crate) async fn shared_cart(session: &Session) -> laravel::Result<ResolvedCa
         return resolve(cart.id).await;
     }
 
-    match Cart::query()
-        .filter(Cart::session_id.eq(session.id()))
-        .first()
-        .await?
-    {
+    match Cart::query().filter(Cart::session_id.eq(session.id())).first().await? {
         Some(cart) => resolve(cart.id).await,
         None => Ok(ResolvedCart::default()),
     }
+}
+
+/// Re-key the session cart after a login regenerated the session ID (the
+/// auth guard's session-fixation defence), so a filled guest cart follows
+/// the person into their account instead of being orphaned.
+pub(crate) async fn rekey_cart(session: &Session, old_session_id: &str) -> laravel::Result<()> {
+    let new_session_id = session.id();
+
+    if new_session_id == old_session_id {
+        return Ok(());
+    }
+
+    db::table("carts")
+        .filter(col("session_id").eq(old_session_id))
+        .update(values! { session_id: new_session_id })
+        .await?;
+
+    Ok(())
 }
 
 /// Lock the cart's anchor row inside a transaction, serialising every

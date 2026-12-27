@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 
+use laravel::auth::{Auth, Authenticated};
 use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
 
 use crate::http::handlers::store::cart::{self, current_cart, lock_cart, product_id_i64};
-use crate::models::{CartItem, Order, OrderItem, Product};
+use crate::models::{CartItem, Order, OrderItem, Product, User};
 
 /// Session key holding the id of the order this session placed last. Order
 /// receipts are session-scoped: a stranger who guesses a sequential id gets a
@@ -83,8 +84,14 @@ pub async fn create(session: Session) -> laravel::Result<Page> {
     Ok(inertia::render("Store/Checkout", props! {}))
 }
 
-pub async fn store(session: Session, Valid(input): Valid<CheckoutInput>) -> laravel::Result<Redirect> {
+pub async fn store(
+    session: Session,
+    auth: Auth<User>,
+    Valid(input): Valid<CheckoutInput>,
+) -> laravel::Result<Redirect> {
     let cart = current_cart(&session).await?;
+    // Signed-in checkouts belong to the account; guests stay anonymous.
+    let user_id = auth.user().await?.map(|user| user.id);
 
     let outcome = db::transaction(async |_tx| -> laravel::Result<CheckoutOutcome> {
         // One transaction, one lock: the cart row anchors every mutation for
@@ -168,6 +175,7 @@ pub async fn store(session: Session, Valid(input): Valid<CheckoutInput>) -> lara
         }
 
         let order = create!(Order {
+            user_id,
             customer_name: input.customer_name.clone(),
             customer_email: input.customer_email.clone(),
             total_cents,
@@ -218,10 +226,17 @@ pub async fn store(session: Session, Valid(input): Valid<CheckoutInput>) -> lara
     }
 }
 
-pub async fn show(order: Order, session: Session) -> laravel::Result<Page> {
+pub async fn show(order: Order, session: Session, auth: Auth<User>) -> laravel::Result<Page> {
+    // A receipt renders for the session that placed it (guests) or for the
+    // account that owns it (signed in, any session). Everyone else gets a
+    // 404 — sequential ids leak nothing.
     let placed: Option<u64> = session.get(PLACED_ORDER_KEY);
+    let owned = match auth.user().await? {
+        Some(user) => order.user_id == Some(user.id),
+        None => false,
+    };
 
-    if placed != Some(order.id) {
+    if placed != Some(order.id) && !owned {
         return Err(laravel::abort(404));
     }
 
@@ -238,4 +253,69 @@ pub async fn show(order: Order, session: Session) -> laravel::Result<Page> {
             items => items,
         },
     ))
+}
+
+/// The signed-in user's order history. Item counts come from one batched
+/// query — no per-order lookups.
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+    let orders: Vec<Order> = Order::query()
+        .filter(Order::user_id.eq(user.id))
+        .order_by(Order::id.desc())
+        .get()
+        .await?;
+
+    let ids: Vec<u64> = orders.iter().map(|order| order.id).collect();
+
+    let items: Vec<OrderItem> = if ids.is_empty() {
+        Vec::new()
+    } else {
+        OrderItem::query().filter(OrderItem::order_id.is_in(ids)).get().await?
+    };
+
+    let items_by_order: HashMap<u64, Vec<OrderItem>> = {
+        let mut map: HashMap<u64, Vec<OrderItem>> = HashMap::new();
+
+        for item in items {
+            map.entry(item.order_id).or_default().push(item);
+        }
+
+        map
+    };
+
+    // Summary rows for the page: reference, total, date, and a count of
+    // units — assembled in the handler so the page stays dumb.
+    let summaries: Vec<OrderSummary> = orders
+        .into_iter()
+        .map(|order| {
+            let units: u32 = items_by_order
+                .get(&order.id)
+                .map(|items| items.iter().map(|item| item.quantity).sum())
+                .unwrap_or_default();
+
+            OrderSummary {
+                id: order.id,
+                total_cents: order.total_cents,
+                status: order.status,
+                units,
+                created_at: order.created_at,
+            }
+        })
+        .collect();
+
+    Ok(inertia::render(
+        "Store/Orders",
+        props! {
+            orders => summaries,
+        },
+    ))
+}
+
+/// One history row. Field names mirror what the page renders.
+#[derive(serde::Serialize)]
+pub struct OrderSummary {
+    pub id: u64,
+    pub total_cents: i64,
+    pub status: String,
+    pub units: u32,
+    pub created_at: laravel::time::Timestamp,
 }

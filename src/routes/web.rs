@@ -1,6 +1,8 @@
+use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
+use crate::http::handlers::auth;
 use crate::http::handlers::store::{cart, checkout, products};
 
 pub fn routes(route: &mut Router) {
@@ -11,14 +13,26 @@ pub fn routes(route: &mut Router) {
     route.post("/cart/items/{product}/update", cart::update);
     route.post("/cart/items/{product}/restore", cart::restore);
     route.post("/cart/items/{product}/remove", cart::remove);
-    // Checkout writes orders and consumes stock: bound it well below what a
-    // human needs, in its own bucket so it never shares budget with the
-    // read-heavy store routes.
     route.get("/checkout", checkout::create);
     route
         .post("/checkout", checkout::store)
         .middleware(Throttle::per_minute(10).bucket("checkout"));
     route.get("/orders/{order}", checkout::show);
+
+    // Guest-only pages: signed-in visitors are sent to "/" instead.
+    route.middleware(RedirectIfAuthenticated).group(|route| {
+        route.get("/login", auth::show_login);
+        route.post("/login", auth::login);
+        route.get("/register", auth::show_register);
+        route.post("/register", auth::register);
+    });
+
+    route.post("/logout", auth::logout);
+
+    // Account pages: guests are redirected to the marked login page.
+    route.middleware(Authenticate).group(|route| {
+        route.get("/orders", checkout::index);
+    });
 
     route.fallback(async || laravel::abort(404));
 }

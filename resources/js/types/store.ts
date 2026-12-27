@@ -31,6 +31,8 @@ export interface SharedCart {
 
 export interface Order {
     id: number;
+    /** Owning account when placed signed in; guest orders are null. */
+    user_id: number | null;
     customer_name: string;
     customer_email: string;
     total_cents: number;
@@ -60,9 +62,30 @@ export interface FlashMessages {
 /** Props shared on every Inertia page by `HandleInertiaRequests`. */
 export interface SharedProps {
     name: string;
+    user?: User | null;
     cart?: SharedCart;
     [key: string]: unknown;
 }
 
 /** The highest quantity any line may hold. Mirrors the backend cap. */
 export const MAX_PER_LINE = 99;
+
+/** The signed-in account, shared with every page. Credentials never
+ * serialize: the Rust model skips the password hash and remember token. */
+export interface User {
+    id: number;
+    name: string;
+    email: string;
+    email_verified_at: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+/** One row of the signed-in order history. */
+export interface OrderSummary {
+    id: number;
+    total_cents: number;
+    status: string;
+    units: number;
+    created_at: string;
+}

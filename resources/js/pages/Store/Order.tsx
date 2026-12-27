@@ -26,9 +26,10 @@ export default function Order({ order, items }: Props) {
                     Thank you, {order.customer_name.split(' ')[0]}
                 </h1>
                 <p className="mt-4">
-                    Order received. Your reference is <strong className="break-all">{reference}</strong>. This demo
-                    store doesn't process payments or ship orders, so nothing further will happen — but your crate is
-                    packed in our ledger:
+                    Order received. Your reference is <strong className="break-all">{reference}</strong>.
+                    {order.user_id !== null ? ' It is saved to your account — find it any time under Orders.' : ''} This
+                    demo store doesn't process payments or ship orders, so nothing further will happen — but your crate
+                    is packed in our ledger:
                 </p>
 
                 <ul className="mt-8 divide-y divide-navy/15 border-y border-navy/15">

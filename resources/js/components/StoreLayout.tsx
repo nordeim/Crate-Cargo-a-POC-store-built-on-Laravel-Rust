@@ -1,9 +1,9 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { type ReactNode, useState } from 'react';
 
 import CrateDrawer from './CrateDrawer';
 import ToastStack from './ToastStack';
-import type { SharedCart, SharedProps } from '../types/store';
+import type { SharedCart, SharedProps, User } from '../types/store';
 
 interface StoreLayoutProps {
     children: ReactNode;
@@ -26,6 +26,11 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
     const { url, props } = usePage<SharedProps>();
     const [drawerOpen, setDrawerOpen] = useState(false);
     const cart = readCart(props);
+    const user = (props.user ?? null) as User | null;
+
+    const signOut = () => {
+        router.post('/logout', {}, { preserveScroll: false });
+    };
 
     const isCartPage = url === '/cart' || url === '/checkout';
     const openDrawer = () => setDrawerOpen(true);
@@ -48,6 +53,32 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
                         Crate <span className="text-sun">&</span> Cargo
                     </Link>
                     <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-6">
+                        {user === null ? (
+                            <Link
+                                href="/login"
+                                aria-current={url === '/login' ? 'page' : undefined}
+                                className="py-2 text-sm underline-offset-8 hovers:underline aria-[current=page]:underline sm:text-base"
+                            >
+                                Sign in
+                            </Link>
+                        ) : (
+                            <>
+                                <Link
+                                    href="/orders"
+                                    aria-current={url === '/orders' ? 'page' : undefined}
+                                    className="py-2 text-sm underline-offset-8 hovers:underline aria-[current=page]:underline sm:text-base"
+                                >
+                                    Orders
+                                </Link>
+                                <button
+                                    type="button"
+                                    onClick={signOut}
+                                    className="py-2 text-sm underline-offset-8 hovers:underline sm:text-base"
+                                >
+                                    Sign out
+                                </button>
+                            </>
+                        )}
                         <Link
                             href="/cart"
                             aria-current={url === '/cart' ? 'page' : undefined}
