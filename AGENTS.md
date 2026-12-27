@@ -27,7 +27,7 @@ Never stage: `.toolchain/`, `.agent/`, `.agents/`, `.env`, `target/`, `node_modu
 
 | Purpose | Command |
 |---|---|
-| Backend tests | `cargo test --tests` (56/56 on `main`) |
+| Backend tests | `cargo test --tests` (67/67 on `main`) |
 | Single test module | `cargo test cart` / `cargo test checkout` |
 | Format | `cargo fmt --check` |
 | Lint | `cargo clippy --all-targets -- -D warnings` |

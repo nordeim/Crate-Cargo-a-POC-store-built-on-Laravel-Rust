@@ -503,13 +503,13 @@ Run from the repository root with the rootless toolchain exported (see Appendix 
 
 | Module | Tests | What it covers |
 |---|---|---|
-| `tests/cart.rs` | 23 | Add/update/remove, stock ceiling, sold-out block, session cart, lazy `cartCount` |
-| `tests/checkout.rs` | 14 | Empty cart, validation errors, transactional order creation, snapshot items, live pricing, rejection paths |
-| `tests/models.rs` | 8 | Model/factory behaviour, schema conformance |
+| `tests/cart.rs` | 28 | Add/update/remove/**restore**, hard 99 cap, sold-out block, database cart, **parallel adds to one session**, stale-line pruning, shared count |
+| `tests/checkout.rs` | 19 | Empty cart, validation errors (incl. NUL bytes), transactional order creation, snapshot items, live pricing, stock consumption, **idempotent retry**, **last-unit oversell**, **session-scoped receipts** |
+| `tests/models.rs` | 9 | Model/factory behaviour, schema conformance, **CHECK-constraint rejections** |
 | `tests/products.rs` | 6 | Catalog ordering, empty state, 404, sold-out, no-image product |
-| `tests/seeders.rs` | 5 | Idempotent seeder, sold-out + no-image products, local image paths |
+| `tests/seeders.rs` | 5 | Idempotent seeder, sold-out product, local image paths |
 
-Total: **56 tests**, all passing on `main`.
+Total: **67 tests**, all passing on `main`.
 
 ### Prerequisites
 
@@ -521,28 +521,28 @@ Tests require a running PostgreSQL server. Local development uses the project-lo
 
 ## E2E test results
 
-A full user journey was verified end-to-end against a live backend on `127.0.0.1:8008` (built from `cargo build --release`, served via the release binary):
+The full journey is verified through the public URL (`https://crate-cargo.jesspete.shop`) after every robustness or design change, using a real browser:
 
-| Step | URL | Screenshot |
-|---|---|---|
-| Catalog page | `/` | `docs/screenshots/01-catalog.png` |
-| Product detail | `/products/1` | `docs/screenshots/02-product-detail.png` |
-| Cart (1 item) | `/cart` | `docs/screenshots/03-cart.png` |
-| Order confirmation | `/orders/1` | `docs/screenshots/04-order-confirmation.png` |
-
-Journey: browse catalog → view product detail → add item to cart → fill checkout form (name, email) → place order → order confirmation page renders snapshot items with cart cleared. All 4 screenshots are committed under `docs/screenshots/`.
+- **Catalog** — hero, six colour-field tiles, URL-backed search/sort/stock filters with a live result count.
+- **Add → feedback** — toast announces every add (identical messages re-announce), header badge pops, "View crate" opens the drawer.
+- **Drawer** — native `<dialog>` with focus inside; steppers update live; minus at 1 removes and hands focus to an Undo banner; Undo restores the exact quantity through the atomic restore command (clamped if stock dropped).
+- **Checkout** — double-clicking "Place order" produces exactly one order (idempotency key); stock is decremented by exactly the units bought; the receipt says "Order received" with a `CC-NNNN` reference and no fulfilment claims.
+- **Privacy** — a second browser session opening the same order URL gets a 404; no name or email leaks.
+- **Errors** — 404 shows honest per-status copy, not a route table line.
+- **Responsive** — 320 px reflow on `/`, `/cart` and `/checkout` with no horizontal overflow; motion is entrance-only and disabled under reduced motion.
+- **Console** — zero page errors across the journey.
 
 
 
 This is a POC. The following are **known and intentional**:
 
-- **No authentication.** There are no users, sessions beyond the guest cart, or ownership checks. Order confirmation URLs are guessable.
-- **No payment provider.** Checkout creates an order record; it does not charge anything.
-- **Stock is advisory, not reserved.** The cart checks `product.stock`, but checkout does not decrement it. Concurrent checkouts can oversell. A production version needs a transaction or a stock-reservation workflow.
+- **No authentication.** The guest session is the only ownership check — it gates order receipts (a stranger guessing a sequential id gets a 404), but there are no accounts, logins or order history.
+- **No payment provider.** Checkout creates an order record; it does not charge anything, and the checkout says so at the point of decision.
+- **Stock is consumed immediately, not reserved.** Checkout decrements inside its transaction (two buyers cannot both take the last unit), but there is no hold-and-capture workflow for delayed payment.
 - **No admin CRUD.** Products are managed by editing the seeder and re-running it.
-- **No order history or email receipts.** The confirmation page is the only post-checkout view.
+- **No order history or email receipts.** The confirmation page is the only post-checkout view, scoped to the placing session.
 - **Beta API surface.** Laravel Rust is in beta, and releases before 1.0 may include breaking changes to APIs and configuration. The `#[laravel::input]` macro shape and route-model-binding signatures are the most likely points of drift.
-- **Automated tests exist.** A `#[laravel::test]` feature suite covers cart, checkout, models, products, and seeders (56 tests across `tests/cart.rs`, `tests/checkout.rs`, `tests/models.rs`, `tests/products.rs`, `tests/seeders.rs`).
+- **Automated tests exist.** A `#[laravel::test]` feature suite covers cart, checkout, models, products, and seeders — **67 tests** across `tests/cart.rs`, `tests/checkout.rs`, `tests/models.rs`, `tests/products.rs`, `tests/seeders.rs`, including concurrency (parallel adds, last-unit oversell), idempotency, restore, privacy and database-constraint regressions.
 
 ## Troubleshooting
 
