@@ -59,6 +59,19 @@ Logs go to `.toolchain/{pg,backend}.log`.
 change) so the backend can serve built frontend assets from `public/build/`.
 No separate Vite dev server is needed.
 
+---
+
+## Container recovery & post-restart sanity
+
+The app runs in `crate-cargo-app-ssh` (image `nordeim/laravel-rust-vite-demo-app:ssh`; SSH port 2222, app port 8008, external URL `https://crate-cargo.jesspete.shop` via Cloudflare tunnel).
+
+- **Recreating the container reverts `/app` to the image snapshot** — sources, builds, and `.toolchain/pgdata` (orders/sessions created after the image build are lost; products re-seed from the image). After any recreate: re-sync, rebuild, restart, then sanity-check.
+- **Sync via `tar` over SSH** (rsync is not in the image): from the repo root run
+  `tar czf - resources src vite.config.ts package.json public/fonts docs AGENTS.md README.md | ssh -i ~/.ssh/id_ed25519_laravel_container -p 2222 pete@localhost 'tar xzf - -C /app/crate-Cargo-a-POC-store-built-on-Laravel-Rust'`.
+- **`src/app.rs` must keep `trust_proxies(["*"])`.** Without it the backend ignores cloudflared's `X-Forwarded-Proto`/`X-Forwarded-Host`, `Redirect::back()` resolves to `http://localhost`, and browsers block it as mixed content — every cart/checkout POST through the tunnel fails client-side with "Network error".
+- **The backend caches the Vite manifest in memory** — after `npm run build`, restart services (`./start_application_services.sh`) or the old assets keep being served.
+
+**Post-restart sanity order:** backend `200` → served asset hash equals `public/build/assets/` on disk → external URL `200` → tunnel CSRF POST returns `302` with `Location: https://crate-cargo.jesspete.shop/...` → browser smoke (add-to-cart shows toast + badge pop; no console/page errors). Full runbook with commands: README → "Container recovery and post-restart sanity checks".
 
 ---
 
@@ -101,9 +114,6 @@ No separate Vite dev server is needed.
 - Fonts self-hosted under `public/fonts/` (`Instrument Serif` + `Archivo`, SIL OFL) — no external font requests; `resources/views/app.html` has no `fonts.bunny.net` links.
 - Tailwind v4 traps: avoid `space-y-*` + child `mt-*`; no `shadow-sm`; `hover:` only under `(hover:hover)` — use the `hovers:` / `group-hovers:` custom variants defined in `resources/css/app.css`; standalone transform properties, not `transform`; full color values (bare HSL resolves transparent); gradients interpolate in oklab.
 - Flash feedback renders as floating toasts (`ToastStack`), auto-dismissing for success and persistent for errors; cart removals stash an undo payload via `lib/undo.ts` before submitting.
-- The backend caches the Vite manifest in memory — after `npm run build`, restart services (`./start_application_services.sh`) or the old assets keep being served.
-- The store is exposed at `https://crate-cargo.jesspete.shop` via a Cloudflare tunnel. `src/app.rs` sets `trust_proxies(["*"])` so the backend honors cloudflared's `X-Forwarded-Proto`/`X-Forwarded-Host` — without it, redirects resolve to `http://localhost` and browsers block them as mixed content (Inertia shows "Network error"). Removing that line breaks the external URL.
-- The container is recreated from its image on restart — it reverts `/app` to the image snapshot. After any container recreation, re-sync sources from the git repo and rebuild before verifying.
 
 ---
 

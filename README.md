@@ -291,6 +291,81 @@ for your installed version.
 
 ---
 
+## Container recovery and post-restart sanity checks
+
+The application runs in the `crate-cargo-app-ssh` container (image `nordeim/laravel-rust-vite-demo-app:ssh`), reachable via SSH on port `2222` (user `pete`, key `~/.ssh/id_ed25519_laravel_container`) and on the app port `8008`. It is published externally at **`https://crate-cargo.jesspete.shop`** through a Cloudflare tunnel running on the host.
+
+Two operational facts drive this procedure:
+
+1. **Recreating the container rolls `/app` back to the image snapshot.** A plain `docker restart` keeps the filesystem; a **recreate** (e.g. `docker compose up` creating a new container) restores whatever the image was built with — application sources, `node_modules` additions, built frontend assets, and the database at `.toolchain/pgdata`. Products come back seeded from the image, but **orders and sessions created after the image build are lost**. (The volume mounted at `/var/lib/postgresql/data` belongs to the `postgres:17` base image and is not used by the app's rootless PostgreSQL on port 5433.)
+2. **The backend caches the Vite manifest in memory.** After any `npm run build`, the backend must be restarted, or it keeps serving the previous build's assets.
+
+### Recovery after a container recreate
+
+The git repository is the source of truth; the container is disposable. Run from the repo root on the host.
+
+**1. Detect the rollback** (optional but cheap — if these components are missing, `/app` has reverted):
+
+```bash
+ssh -i ~/.ssh/id_ed25519_laravel_container -p 2222 pete@localhost \
+  'ls /app/crate-Cargo-a-POC-store-built-on-Laravel-Rust/resources/js/components/'
+# Re-imagined UI is present when you see ToastStack.tsx and QuantityStepper.tsx
+```
+
+**2. Re-sync sources** (`tar` over SSH — needs nothing installed inside the container; include `src` whenever backend code changed):
+
+```bash
+tar czf - resources src vite.config.ts package.json public/fonts docs AGENTS.md README.md | \
+  ssh -i ~/.ssh/id_ed25519_laravel_container -p 2222 pete@localhost \
+  'tar xzf - -C /app/crate-Cargo-a-POC-store-built-on-Laravel-Rust'
+```
+
+**3. Rebuild the frontend and run the gates** (inside the container):
+
+```bash
+ssh -i ~/.ssh/id_ed25519_laravel_container -p 2222 pete@localhost \
+  'cd /app/crate-Cargo-a-POC-store-built-on-Laravel-Rust && npm run check && npm run build'
+```
+
+Backend changes also need `cargo build --release` with the rootless toolchain env (see [Troubleshooting](#troubleshooting)), typically ~11 minutes.
+
+**4. Restart services** (picks up the fresh Vite manifest; health-checks both services):
+
+```bash
+ssh -i ~/.ssh/id_ed25519_laravel_container -p 2222 pete@localhost \
+  'cd /app/crate-Cargo-a-POC-store-built-on-Laravel-Rust && ./start_application_services.sh'
+```
+
+### Post-restart sanity checks
+
+Run these in order after **any** restart or recreate. Each is a single command from the host.
+
+| # | Check | Command | Expected |
+|---|---|---|---|
+| 1 | Services up | `ssh -i ~/.ssh/id_ed25519_laravel_container -p 2222 pete@localhost 'ps aux | grep -E "postgres -D|release/crate-and-cargo" | grep -v grep; curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8008/'` | Two processes, `200` |
+| 2 | Fresh assets served | compare `curl -s http://localhost:8008/ | grep -oE 'assets/Index-[^"]+\.js'` with `ssh … 'ls /app/…/public/build/assets/ | grep "^Index"'` | Hashes match |
+| 3 | External URL up | `curl -s -o /dev/null -w "%{http_code}" https://crate-cargo.jesspete.shop/` | `200` |
+| 4 | Tunnel POST flow (CSRF + proxy trust) | the curl sequence below | `302` with `Location: https://crate-cargo.jesspete.shop/…` |
+| 5 | Browser smoke | `agent-browser open https://crate-cargo.jesspete.shop/` → click "ADD TO CART" | Toast appears, cart badge pops to `1`, no console/page errors |
+| 6 | Database expectations | `ssh … 'psql -h /app/…/.toolchain/pgsock -p 5433 -U postgres -d laravel -c "SELECT count(*) FROM products"'` | 6 products; orders/sessions may have reverted after a recreate |
+
+**Check 4 in full** — the tunnel's CSRF round-trip and the `trust_proxies` regression check (a tokenless POST must still be a `403`; a valid POST must redirect to the public origin, never `http://localhost`):
+
+```bash
+rm -f /tmp/cc.jar
+curl -s -c /tmp/cc.jar -o /dev/null https://crate-cargo.jesspete.shop/
+XSRF=$(grep -i xsrf /tmp/cc.jar | awk '{print $7}' | python3 -c "import urllib.parse,sys; print(urllib.parse.unquote(sys.stdin.read().strip()))")
+curl -s -b /tmp/cc.jar -H "X-XSRF-TOKEN: $XSRF" -H "Referer: https://crate-cargo.jesspete.shop/" \
+  -o /dev/null -w "POST: %{http_code} → %{redirect_url}\n" -X POST https://crate-cargo.jesspete.shop/cart/items/1
+# Expected: POST: 302 → https://crate-cargo.jesspete.shop/
+```
+
+If check 4 redirects to `http://localhost/`, `src/app.rs` lost its `trust_proxies(["*"])` line — every cart/checkout POST will fail in browsers with Inertia's "Network error" (mixed-content block). Restore the line (see the commit history), rebuild the backend, and restart services.
+
+> **Tip — make recreation painless:** rebuild the image from the current repo (`docker compose up --build`) so the snapshot includes the latest sources and build, or add a bind mount for `/app/crate-Cargo-a-POC-store-built-on-Laravel-Rust` in the compose file so recreations stop reverting code. Until then, run the recovery procedure after every container recreate.
+
+---
+
 ## Routes and pages
 
 All routes are web routes. They automatically receive sessions, encrypted cookies, CSRF protection, and Inertia. The framework also provides a `GET /up` health check; the scaffold's `/api/version` example was removed in Phase 2.
@@ -479,6 +554,10 @@ This is a POC. The following are **known and intentional**:
 | Mobile nav gap differs between engines | Tailwind v4 rewrites `space-y-*` to `:where(...)` with zero specificity, so a child's `mt-*` wins. Avoid combining `space-y-*` containers with explicit `mt-*`/`mb-*` children. |
 | `shadow-sm` renders heavier than expected | Tailwind v4 shifted shadow token values. Avoid `shadow-sm` or pin `--shadow-sm` in `resources/css/app.css`. |
 | `npm run check:fix` rewrites unrelated files | `vite.config.ts` ignores `skills/`, `docs/`, `.agent/`, `.agents/`, `.toolchain/`. Run targeted `npx vp check --fix <files>` instead of repo-wide `check:fix`. |
+| Old frontend still served after `npm run build` | The backend caches the Vite manifest in memory. Restart services: `./start_application_services.sh`, then verify the served asset hash matches `public/build/assets/` on disk. |
+| Code inside the container reverted | A container **recreate** rolls `/app` back to the image snapshot (sources, builds, database). Follow [Container recovery and post-restart sanity checks](#container-recovery-and-post-restart-sanity-checks). |
+| Inertia shows "Network error" on every cart/checkout POST through `https://crate-cargo.jesspete.shop` | `src/app.rs` lost `trust_proxies(["*"])` — redirects resolve to `http://localhost` and browsers block them as mixed content. Restore the line, `cargo build --release`, restart services. |
+| Tunnel POST returns `403` with a valid CSRF token | The `X-XSRF-TOKEN` header must carry the URL-decoded cookie value (as Inertia does in browsers). When testing with curl, decode it: `python3 -c "import urllib.parse; print(urllib.parse.unquote('…'))"`. |
 
 
 ---
