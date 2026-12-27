@@ -110,3 +110,5 @@ desktop.ini
 
 # --- Local rootless toolchain (Rust, Laravel CLI, PostgreSQL) ---------------
 /.toolchain/
+mock_redesign_sample/
+.agents/
