@@ -1,13 +1,30 @@
+use std::collections::HashMap;
+
+use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::{Rule, Rules};
 use serde::{Deserialize, Serialize};
 
-use crate::models::Product;
+use crate::models::{Cart, CartItem as CartLineModel, Product};
 
+/// Session key holding the *legacy* session-stored cart. The cart itself is
+/// database-backed now; this key only appears when a session created before
+/// that change (or a test seeding a cart through `with_session`) still
+/// carries an old copy, which is imported on the next request.
 pub(crate) const CART_KEY: &str = "cart";
 
-/// One line stored in the session cart: a product reference and quantity only.
+/// The single ceiling every quantity path shares: add, update and checkout.
+pub(crate) const MAX_PER_LINE: u32 = 99;
+
+/// Highest quantity allowed for a product with the given stock.
+pub(crate) fn max_quantity(stock: u32) -> u32 {
+    stock.min(MAX_PER_LINE)
+}
+
+/// One line of the legacy session-stored cart. Kept only for the one-time
+/// migration in [`current_cart`].
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CartLine {
     pub product_id: u64,
@@ -16,7 +33,7 @@ pub struct CartLine {
 
 /// A cart line resolved against the live product row for display.
 #[derive(Debug, Serialize)]
-pub struct CartItem {
+pub struct CartEntry {
     pub product_id: u64,
     pub name: String,
     pub slug: String,
@@ -27,63 +44,185 @@ pub struct CartItem {
     pub line_total_cents: i64,
 }
 
-struct ResolvedCart {
-    items: Vec<CartItem>,
-    subtotal: i64,
-    retained: Vec<CartLine>,
+/// The whole cart as the storefront needs it: display lines and subtotal.
+#[derive(Debug, Default, Serialize)]
+pub struct ResolvedCart {
+    pub items: Vec<CartEntry>,
+    pub subtotal: i64,
 }
 
-fn lines(session: &Session) -> Vec<CartLine> {
-    session.get(CART_KEY).unwrap_or_default()
+pub(crate) fn product_id_i64(id: u64) -> i64 {
+    i64::try_from(id).expect("product ids fit in i64")
 }
 
-fn save(session: &Session, lines: &[CartLine]) {
-    if lines.is_empty() {
-        session.forget(CART_KEY);
-    } else {
-        session.put(CART_KEY, lines);
+/// Find (or create) the persistent cart owned by this session, importing any
+/// legacy session-stored cart once. Every request that touches the cart
+/// starts here.
+pub(crate) async fn current_cart(session: &Session) -> laravel::Result<Cart> {
+    let session_id = session.id();
+
+    let cart = match Cart::query()
+        .filter(Cart::session_id.eq(session_id.clone()))
+        .first()
+        .await?
+    {
+        Some(cart) => cart,
+        None => match create!(Cart {
+            session_id: session_id.clone(),
+        })
+        .await
+        {
+            Ok(cart) => cart,
+            // Another request for this session created the cart first.
+            Err(error) if db::is_unique_violation(&error) => Cart::query()
+                .filter(Cart::session_id.eq(session_id))
+                .first()
+                .await?
+                .ok_or(error)?,
+            Err(error) => return Err(error),
+        },
+    };
+
+    import_session_cart(session, &cart).await?;
+
+    Ok(cart)
+}
+
+/// One-time migration from the legacy session-stored cart: lines move into
+/// the database cart (the database wins where both exist), and the session
+/// copy is dropped so it can never overwrite database state again.
+async fn import_session_cart(session: &Session, cart: &Cart) -> laravel::Result<()> {
+    let legacy: Vec<CartLine> = session.get(CART_KEY).unwrap_or_default();
+
+    if legacy.is_empty() {
+        return Ok(());
     }
+
+    session.forget(CART_KEY);
+
+    for line in legacy {
+        // Lines with impossible quantities cannot exist in the database cart
+        // (a CHECK constraint enforces 1..=99); skip them instead of inventing
+        // a quantity the customer never chose.
+        if !(1..=MAX_PER_LINE).contains(&line.quantity) {
+            continue;
+        }
+
+        let quantity = line.quantity;
+
+        let exists = CartLineModel::query()
+            .filter(CartLineModel::cart_id.eq(cart.id))
+            .filter(CartLineModel::product_id.eq(line.product_id))
+            .exists()
+            .await?;
+
+        if !exists {
+            // A concurrent mutation may have created the line between the
+            // check and the insert; the database cart stays authoritative.
+            if let Err(error) = create!(CartLineModel {
+                cart_id: cart.id,
+                product_id: line.product_id,
+                quantity,
+            })
+            .await
+                && !db::is_unique_violation(&error)
+            {
+                return Err(error);
+            }
+        }
+    }
+
+    Ok(())
 }
 
-async fn resolve(lines: Vec<CartLine>) -> laravel::Result<ResolvedCart> {
+/// Resolve a cart's lines against live product rows: one batched product
+/// query, no per-line lookups. Lines whose product no longer exists are
+/// pruned from the cart, mirroring the old session-cart behaviour.
+pub(crate) async fn resolve(cart_id: u64) -> laravel::Result<ResolvedCart> {
+    let lines: Vec<CartLineModel> = CartLineModel::query()
+        .filter(CartLineModel::cart_id.eq(cart_id))
+        .order_by(CartLineModel::id)
+        .get()
+        .await?;
+
+    if lines.is_empty() {
+        return Ok(ResolvedCart::default());
+    }
+
+    let ids: Vec<u64> = lines.iter().map(|line| line.product_id).collect();
+
+    let products: Vec<Product> = Product::query().filter(Product::id.is_in(ids)).get().await?;
+
+    let by_id: HashMap<u64, Product> = products.into_iter().map(|p| (p.id, p)).collect();
+
+    // Prune lines whose product disappeared.
+    let stale: Vec<i64> = lines
+        .iter()
+        .filter(|line| !by_id.contains_key(&line.product_id))
+        .map(|line| product_id_i64(line.product_id))
+        .collect();
+
+    if !stale.is_empty() {
+        db::table("cart_items")
+            .filter(col("cart_id").eq(cart_id))
+            .filter(col("product_id").is_in(&stale))
+            .delete()
+            .await?;
+    }
+
     let mut items = Vec::new();
-    let mut retained = Vec::new();
     let mut subtotal = 0_i64;
 
     for line in lines {
-        let Some(product) = Product::find(line.product_id).await? else {
+        let Some(product) = by_id.get(&line.product_id) else {
             continue;
         };
 
         let line_total_cents = product.price_cents * i64::from(line.quantity);
         subtotal += line_total_cents;
 
-        retained.push(CartLine {
-            quantity: line.quantity,
-            ..line
-        });
-        items.push(CartItem {
+        items.push(CartEntry {
             product_id: product.id,
-            name: product.name,
-            slug: product.slug,
+            name: product.name.clone(),
+            slug: product.slug.clone(),
             price_cents: product.price_cents,
-            image_url: product.image_url,
+            image_url: product.image_url.clone(),
             stock: product.stock,
             quantity: line.quantity,
             line_total_cents,
         });
     }
 
-    Ok(ResolvedCart {
-        items,
-        subtotal,
-        retained,
-    })
+    Ok(ResolvedCart { items, subtotal })
+}
+
+/// Total number of units in the cart, without resolving products.
+pub(crate) async fn unit_count(cart_id: u64) -> laravel::Result<u32> {
+    let quantities: Vec<i32> = db::table("cart_items")
+        .filter(col("cart_id").eq(cart_id))
+        .pluck("quantity")
+        .await?;
+
+    Ok(quantities
+        .iter()
+        .map(|quantity| u32::try_from(*quantity).unwrap_or_default())
+        .sum())
+}
+
+/// Lock the cart's anchor row inside a transaction, serialising every
+/// mutation for this session (add, update, remove and checkout).
+pub(crate) async fn lock_cart(cart_id: u64) -> laravel::Result<Cart> {
+    Cart::query()
+        .filter(Cart::id.eq(cart_id))
+        .lock_for_update()
+        .first()
+        .await?
+        .or_abort(404)
 }
 
 pub async fn show(session: Session) -> laravel::Result<Page> {
-    let resolved = resolve(lines(&session)).await?;
-    save(&session, &resolved.retained);
+    let cart = current_cart(&session).await?;
+    let resolved = resolve(cart.id).await?;
 
     Ok(inertia::render(
         "Store/Cart",
@@ -92,6 +231,11 @@ pub async fn show(session: Session) -> laravel::Result<Page> {
             subtotal => resolved.subtotal,
         },
     ))
+}
+
+enum AddOutcome {
+    Added,
+    AtCap(u32),
 }
 
 pub async fn add(product: Product, session: Session) -> laravel::Result<Redirect> {
@@ -104,32 +248,50 @@ pub async fn add(product: Product, session: Session) -> laravel::Result<Redirect
         return Ok(Redirect::back());
     }
 
-    let mut cart = lines(&session);
-    let current = cart
-        .iter()
-        .find(|line| line.product_id == product.id)
-        .map_or(0, |line| line.quantity);
+    let cart = current_cart(&session).await?;
+    let cap = max_quantity(product.stock);
 
-    if current >= product.stock {
-        inertia::flash(
-            "error",
-            format!("Only {} left in stock for {}.", product.stock, product.name),
-        )?;
+    let outcome = db::transaction(async |_tx| -> laravel::Result<AddOutcome> {
+        lock_cart(cart.id).await?;
 
-        return Ok(Redirect::back());
+        let existing = CartLineModel::query()
+            .filter(CartLineModel::cart_id.eq(cart.id))
+            .filter(CartLineModel::product_id.eq(product.id))
+            .first()
+            .await?;
+
+        match existing {
+            Some(line) if line.quantity >= cap => Ok(AddOutcome::AtCap(cap)),
+            Some(mut line) => {
+                update!(line {
+                    quantity: line.quantity + 1
+                })
+                .await?;
+
+                Ok(AddOutcome::Added)
+            }
+            None => {
+                create!(CartLineModel {
+                    cart_id: cart.id,
+                    product_id: product.id,
+                    quantity: 1,
+                })
+                .await?;
+
+                Ok(AddOutcome::Added)
+            }
+        }
+    })
+    .await?;
+
+    match outcome {
+        AddOutcome::Added => {
+            inertia::flash("toast", format!("{} added to your cart.", product.name))?;
+        }
+        AddOutcome::AtCap(cap) => {
+            inertia::flash("error", format!("You can pack up to {} of {}.", cap, product.name))?;
+        }
     }
-
-    if let Some(line) = cart.iter_mut().find(|line| line.product_id == product.id) {
-        line.quantity += 1;
-    } else {
-        cart.push(CartLine {
-            product_id: product.id,
-            quantity: 1,
-        });
-    }
-
-    session.put(CART_KEY, &cart);
-    inertia::flash("toast", format!("{} added to your cart.", product.name))?;
 
     Ok(Redirect::back())
 }
@@ -154,27 +316,49 @@ pub async fn update(
     session: Session,
     Valid(input): Valid<UpdateCartItem>,
 ) -> laravel::Result<Redirect> {
-    let mut cart = lines(&session);
+    let cart = current_cart(&session).await?;
 
-    let Some(line) = cart.iter_mut().find(|line| line.product_id == product.id) else {
-        inertia::flash("error", "That item is no longer in your cart.")?;
+    db::transaction(async |_tx| -> laravel::Result<()> {
+        lock_cart(cart.id).await?;
 
-        return Ok(Redirect::back());
-    };
+        let Some(mut line) = CartLineModel::query()
+            .filter(CartLineModel::cart_id.eq(cart.id))
+            .filter(CartLineModel::product_id.eq(product.id))
+            .first()
+            .await?
+        else {
+            inertia::flash("error", "That item is no longer in your cart.")?;
 
-    line.quantity = input.quantity;
-    session.put(CART_KEY, &cart);
+            return Ok(());
+        };
+
+        update!(line {
+            quantity: input.quantity
+        })
+        .await?;
+
+        Ok(())
+    })
+    .await?;
 
     Ok(Redirect::back())
 }
 
 pub async fn remove(product: Product, session: Session) -> laravel::Result<Redirect> {
-    let retained: Vec<CartLine> = lines(&session)
-        .into_iter()
-        .filter(|line| line.product_id != product.id)
-        .collect();
+    let cart = current_cart(&session).await?;
 
-    save(&session, &retained);
+    db::transaction(async |_tx| -> laravel::Result<()> {
+        lock_cart(cart.id).await?;
+
+        db::table("cart_items")
+            .filter(col("cart_id").eq(cart.id))
+            .filter(col("product_id").eq(product_id_i64(product.id)))
+            .delete()
+            .await?;
+
+        Ok(())
+    })
+    .await?;
 
     Ok(Redirect::back())
 }

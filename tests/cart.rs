@@ -8,10 +8,9 @@ fn line(product_id: u64, quantity: u32) -> CartLine {
     CartLine { product_id, quantity }
 }
 
-fn cart_is(expected: Vec<CartLine>) -> impl FnOnce(Vec<CartLine>) -> bool {
-    move |cart| cart == expected
-}
-
+/// Seeds a cart through the legacy session key. The database cart's
+/// migration bridge imports these lines on the next request, which is also
+/// how a real pre-database session gets upgraded.
 fn session_cart(lines: &[CartLine]) -> serde_json::Value {
     json!({ "cart": lines })
 }
@@ -36,8 +35,13 @@ async fn adding_a_product_creates_a_cart_line(app: Application) -> laravel::Resu
     app.post(format!("/cart/items/{}", product.id))
         .from(&origin)
         .await
-        .assert_redirect_back()
-        .assert_session_where("cart", cart_is(vec![line(product.id, 1)]));
+        .assert_redirect_back();
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 1 }),
+    )
+    .await;
 
     Ok(())
 }
@@ -50,8 +54,13 @@ async fn adding_the_same_product_again_increments_its_quantity(app: Application)
         .from("/cart")
         .with_session(session_cart(&[line(product.id, 1)]))
         .await
-        .assert_redirect_back()
-        .assert_session_where("cart", cart_is(vec![line(product.id, 2)]));
+        .assert_redirect_back();
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 2 }),
+    )
+    .await;
 
     Ok(())
 }
@@ -92,6 +101,8 @@ async fn adding_a_sold_out_product_is_blocked(app: Application) -> laravel::Resu
         .equals("cartCount", 0)
         .flash("error", "Sold out — Desk Brush is not available right now.");
 
+    app.assert_database_count("cart_items", 0).await;
+
     Ok(())
 }
 
@@ -108,11 +119,38 @@ async fn adding_at_the_stock_ceiling_is_blocked(app: Application) -> laravel::Re
 
     response
         .assert_ok()
-        .assert_session_where("cart", cart_is(vec![line(product.id, 2)]));
-    response
         .assert_inertia()
         .component("Store/Cart")
-        .flash("error", "Only 2 left in stock for Enamel Camp Mug.");
+        .flash("error", "You can pack up to 2 of Enamel Camp Mug.");
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 2 }),
+    )
+    .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn adding_at_the_hard_cap_of_99_is_blocked_even_with_deep_stock(app: Application) -> laravel::Result<()> {
+    // 99 is the ceiling for every quantity path; deep stock must not lift it.
+    let product = create_product("Warehouse Mug", "warehouse-mug", 2400, 200).await?;
+
+    app.post(format!("/cart/items/{}", product.id))
+        .from("/cart")
+        .with_session(session_cart(&[line(product.id, 99)]))
+        .follow_redirects()
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .flash("error", "You can pack up to 99 of Warehouse Mug.");
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 99 }),
+    )
+    .await;
 
     Ok(())
 }
@@ -120,6 +158,38 @@ async fn adding_at_the_stock_ceiling_is_blocked(app: Application) -> laravel::Re
 #[laravel::test]
 async fn adding_a_missing_product_returns_404(app: Application) {
     app.post("/cart/items/999999999").from("/").await.assert_not_found();
+}
+
+#[laravel::test]
+async fn concurrent_adds_to_one_cart_are_not_lost(app: Application) -> laravel::Result<()> {
+    // Regression for the session cart's lost-update race: two parallel adds
+    // to the same session used to leave one unit behind, because the session
+    // is saved per-response. The database cart serialises on its anchor row.
+    let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+
+    // Establish one session, then fire both adds through it.
+    let opened = app.get("/").await;
+
+    let first = app
+        .post(format!("/cart/items/{}", product.id))
+        .from("/")
+        .with_cookies_from(&opened);
+    let second = app
+        .post(format!("/cart/items/{}", product.id))
+        .from("/")
+        .with_cookies_from(&opened);
+
+    let (a, b) = tokio::join!(first, second);
+    a.assert_redirect_back();
+    b.assert_redirect_back();
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 2 }),
+    )
+    .await;
+
+    Ok(())
 }
 
 #[laravel::test]
@@ -189,14 +259,20 @@ async fn show_drops_a_line_whose_product_was_deleted(app: Application) -> larave
 
     response
         .assert_ok()
-        .assert_session_where("cart", cart_is(vec![line(kept.id, 1)]));
-    response
         .assert_inertia()
         .component("Store/Cart")
         .has_count("cart", 1)
         .equals("cart.0.product_id", kept.id)
         .equals("subtotal", 2400)
         .equals("cartCount", 1);
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": kept.id, "quantity": 1 }),
+    )
+    .await;
+    app.assert_database_missing("cart_items", json!({ "product_id": deleted_id }))
+        .await;
 
     Ok(())
 }
@@ -218,6 +294,8 @@ async fn show_clears_the_cart_when_every_product_was_deleted(app: Application) -
         .equals("subtotal", 0)
         .equals("cartCount", 0);
 
+    app.assert_database_count("cart_items", 0).await;
+
     Ok(())
 }
 
@@ -230,8 +308,13 @@ async fn updating_a_line_sets_its_quantity(app: Application) -> laravel::Result<
         .with_session(session_cart(&[line(product.id, 1)]))
         .form(json!({ "quantity": 4 }))
         .await
-        .assert_redirect_back()
-        .assert_session_where("cart", cart_is(vec![line(product.id, 4)]));
+        .assert_redirect_back();
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 4 }),
+    )
+    .await;
 
     Ok(())
 }
@@ -245,8 +328,13 @@ async fn updating_a_line_accepts_the_stock_ceiling(app: Application) -> laravel:
         .with_session(session_cart(&[line(product.id, 1)]))
         .form(json!({ "quantity": 3 }))
         .await
-        .assert_redirect_back()
-        .assert_session_where("cart", cart_is(vec![line(product.id, 3)]));
+        .assert_redirect_back();
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 3 }),
+    )
+    .await;
 
     Ok(())
 }
@@ -255,14 +343,26 @@ async fn updating_a_line_accepts_the_stock_ceiling(app: Application) -> laravel:
 async fn updating_rejects_quantities_outside_the_allowed_range(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
 
+    // Establish the cart in the database first: a request whose validation
+    // fails never reaches the handler, so the cart must already exist.
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 2)]))
+        .await;
+
     for quantity in [0, 100, -1] {
         app.post(format!("/cart/items/{}/update", product.id))
             .from("/cart")
-            .with_session(session_cart(&[line(product.id, 2)]))
+            .with_cookies_from(&opened)
             .form(json!({ "quantity": quantity }))
             .await
-            .assert_redirect_back_with_errors(&["quantity"])
-            .assert_session_where("cart", cart_is(vec![line(product.id, 2)]));
+            .assert_redirect_back_with_errors(&["quantity"]);
+
+        app.assert_database_has(
+            "cart_items",
+            json!({ "product_id": product.id, "quantity": 2 }),
+        )
+        .await;
     }
 
     Ok(())
@@ -272,13 +372,23 @@ async fn updating_rejects_quantities_outside_the_allowed_range(app: Application)
 async fn updating_rejects_a_quantity_above_the_live_stock(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 3).await?;
 
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .await;
+
     app.post(format!("/cart/items/{}/update", product.id))
         .from("/cart")
-        .with_session(session_cart(&[line(product.id, 1)]))
+        .with_cookies_from(&opened)
         .form(json!({ "quantity": 4 }))
         .await
-        .assert_redirect_back_with_errors(&["quantity"])
-        .assert_session_where("cart", cart_is(vec![line(product.id, 1)]));
+        .assert_redirect_back_with_errors(&["quantity"]);
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 1 }),
+    )
+    .await;
 
     Ok(())
 }
@@ -287,13 +397,23 @@ async fn updating_rejects_a_quantity_above_the_live_stock(app: Application) -> l
 async fn updating_rejects_a_quantity_that_is_not_a_number(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
 
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 2)]))
+        .await;
+
     app.post(format!("/cart/items/{}/update", product.id))
         .from("/cart")
-        .with_session(session_cart(&[line(product.id, 2)]))
+        .with_cookies_from(&opened)
         .form(json!({ "quantity": "abc" }))
         .await
-        .assert_redirect_back_with_errors(&["quantity"])
-        .assert_session_where("cart", cart_is(vec![line(product.id, 2)]));
+        .assert_redirect_back_with_errors(&["quantity"]);
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 2 }),
+    )
+    .await;
 
     Ok(())
 }
@@ -314,6 +434,8 @@ async fn updating_a_line_that_is_not_in_the_cart_flashes_an_error(app: Applicati
         .assert_inertia()
         .component("Store/Cart")
         .flash("error", "That item is no longer in your cart.");
+
+    app.assert_database_count("cart_items", 0).await;
 
     Ok(())
 }
@@ -336,14 +458,21 @@ async fn removing_a_line_keeps_the_other_lines(app: Application) -> laravel::Res
         .from("/cart")
         .with_session(session_cart(&[line(mug.id, 1), line(brush.id, 2)]))
         .await
-        .assert_redirect_back()
-        .assert_session_where("cart", cart_is(vec![line(mug.id, 1)]));
+        .assert_redirect_back();
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": mug.id, "quantity": 1 }),
+    )
+    .await;
+    app.assert_database_missing("cart_items", json!({ "product_id": brush.id }))
+        .await;
 
     Ok(())
 }
 
 #[laravel::test]
-async fn removing_the_last_line_clears_the_session_cart(app: Application) -> laravel::Result<()> {
+async fn removing_the_last_line_empties_the_cart(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
 
     app.post(format!("/cart/items/{}/remove", product.id))
@@ -352,6 +481,8 @@ async fn removing_the_last_line_clears_the_session_cart(app: Application) -> lar
         .await
         .assert_redirect_back()
         .assert_session_missing("cart");
+
+    app.assert_database_count("cart_items", 0).await;
 
     Ok(())
 }
@@ -365,8 +496,13 @@ async fn removing_a_line_that_is_not_in_the_cart_is_harmless(app: Application) -
         .from("/cart")
         .with_session(session_cart(&[line(mug.id, 1)]))
         .await
-        .assert_redirect_back()
-        .assert_session_where("cart", cart_is(vec![line(mug.id, 1)]));
+        .assert_redirect_back();
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": mug.id, "quantity": 1 }),
+    )
+    .await;
 
     Ok(())
 }

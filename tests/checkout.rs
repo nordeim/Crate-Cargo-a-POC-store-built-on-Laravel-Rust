@@ -19,8 +19,12 @@ fn valid_form() -> serde_json::Value {
     })
 }
 
-fn cart_is(expected: Vec<CartLine>) -> impl FnOnce(Vec<CartLine>) -> bool {
-    move |cart| cart == expected
+fn valid_form_with_key(key: &str) -> serde_json::Value {
+    json!({
+        "customer_name": "Ada Lovelace",
+        "customer_email": "ada@example.com",
+        "idempotency_key": key,
+    })
 }
 
 async fn create_product(name: &str, slug: &str, price_cents: i64, stock: u32) -> laravel::Result<Product> {
@@ -58,7 +62,13 @@ async fn checkout_with_an_empty_cart_redirects_to_cart_with_an_error(app: Applic
 #[laravel::test]
 async fn checkout_requires_a_customer_name_and_a_valid_email(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 5).await?;
-    let seeded = session_cart(&[line(product.id, 1)]);
+
+    // Establish the cart in the database first: requests whose validation
+    // fails never reach the handler, so the cart must already exist.
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .await;
 
     let cases = [
         (
@@ -74,11 +84,17 @@ async fn checkout_requires_a_customer_name_and_a_valid_email(app: Application) -
     for (form, field) in cases {
         app.post("/checkout")
             .from("/cart")
-            .with_session(seeded.clone())
+            .with_cookies_from(&opened)
             .form(form)
             .await
-            .assert_redirect_back_with_errors(&[field])
-            .assert_session_where("cart", cart_is(vec![line(product.id, 1)]));
+            .assert_redirect_back_with_errors(&[field]);
+
+        // The cart is untouched by a validation failure.
+        app.assert_database_has(
+            "cart_items",
+            json!({ "product_id": product.id, "quantity": 1 }),
+        )
+        .await;
     }
 
     app.assert_database_count("orders", 0).await;
@@ -88,9 +104,13 @@ async fn checkout_requires_a_customer_name_and_a_valid_email(app: Application) -
 #[laravel::test]
 async fn checkout_rejects_over_length_customer_fields(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 5).await?;
-    let seeded = session_cart(&[line(product.id, 1)]);
     let long_name = "a".repeat(256);
     let long_email = format!("{}@example.com", "a".repeat(250));
+
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .await;
 
     let cases = [
         (
@@ -106,11 +126,16 @@ async fn checkout_rejects_over_length_customer_fields(app: Application) -> larav
     for (form, field) in cases {
         app.post("/checkout")
             .from("/cart")
-            .with_session(seeded.clone())
+            .with_cookies_from(&opened)
             .form(form)
             .await
-            .assert_redirect_back_with_errors(&[field])
-            .assert_session_where("cart", cart_is(vec![line(product.id, 1)]));
+            .assert_redirect_back_with_errors(&[field]);
+
+        app.assert_database_has(
+            "cart_items",
+            json!({ "product_id": product.id, "quantity": 1 }),
+        )
+        .await;
     }
 
     app.assert_database_count("orders", 0).await;
@@ -146,9 +171,17 @@ async fn checkout_creates_an_order_with_snapshot_items_and_clears_the_cart(app: 
             "customer_email": "ada@example.com",
             "status": "pending",
             "total_cents": 6600,
+            "idempotency_key": null,
         }),
     )
     .await;
+
+    // Checkout consumes stock and clears the cart in the same transaction.
+    app.assert_database_has("products", json!({ "id": mug.id, "stock": 8 }))
+        .await;
+    app.assert_database_has("products", json!({ "id": brush.id, "stock": 3 }))
+        .await;
+    app.assert_database_count("cart_items", 0).await;
     app.assert_database_has(
         "order_items",
         json!({
@@ -215,6 +248,8 @@ async fn checkout_uses_live_prices_when_creating_the_order(app: Application) -> 
 
     app.assert_database_has("orders", json!({ "id": order.id, "total_cents": 3000 }))
         .await;
+    app.assert_database_has("products", json!({ "id": product.id, "stock": 8 }))
+        .await;
     app.assert_database_has(
         "order_items",
         json!({
@@ -246,7 +281,19 @@ async fn checkout_rejects_a_product_deleted_after_it_was_added(app: Application)
 
     response
         .assert_redirect_to("/cart")
-        .assert_session_where("cart", cart_is(vec![line(mug.id, 1), line(brush_id, 2)]));
+        .assert_session_missing("cart");
+
+    // The rejection keeps the cart exactly as it was, stale line included.
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": mug.id, "quantity": 1 }),
+    )
+    .await;
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": brush_id, "quantity": 2 }),
+    )
+    .await;
 
     let page = app
         .post("/checkout")
@@ -281,7 +328,15 @@ async fn checkout_rejects_quantities_above_live_stock(app: Application) -> larav
 
     response
         .assert_redirect_to("/cart")
-        .assert_session_where("cart", cart_is(vec![line(product.id, 3)]));
+        .assert_session_missing("cart");
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": product.id, "quantity": 3 }),
+    )
+    .await;
+    app.assert_database_has("products", json!({ "id": product.id, "stock": 2 }))
+        .await;
 
     let page = app
         .post("/checkout")
@@ -299,6 +354,9 @@ async fn checkout_rejects_quantities_above_live_stock(app: Application) -> larav
 
     app.assert_database_count("orders", 0).await;
     app.assert_database_count("order_items", 0).await;
+    // A rejected checkout consumes no stock.
+    app.assert_database_has("products", json!({ "id": product.id, "stock": 2 }))
+        .await;
     Ok(())
 }
 
@@ -306,14 +364,21 @@ async fn checkout_rejects_quantities_above_live_stock(app: Application) -> larav
 async fn checkout_rejects_a_zero_quantity_cart_line(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 5).await?;
 
+    // A legacy line with an impossible quantity cannot enter the database
+    // cart (its CHECK constraint enforces 1..=99), so the checkout finds an
+    // empty cart instead of an invalid one.
     app.post("/checkout")
         .from("/cart")
         .with_session(session_cart(&[line(product.id, 0)]))
         .form(valid_form())
+        .follow_redirects()
         .await
-        .assert_redirect_to("/cart")
-        .assert_session_where("cart", cart_is(vec![line(product.id, 0)]));
+        .assert_ok()
+        .assert_inertia()
+        .component("Store/Cart")
+        .flash("error", "Your cart is empty.");
 
+    app.assert_database_count("cart_items", 0).await;
     app.assert_database_count("orders", 0).await;
     app.assert_database_count("order_items", 0).await;
     Ok(())
@@ -334,10 +399,25 @@ async fn checkout_creates_nothing_when_a_later_line_is_invalid(app: Application)
         .form(valid_form())
         .await;
 
-    response.assert_redirect_to("/cart").assert_session_where(
-        "cart",
-        cart_is(vec![line(mug.id, 1), line(brush.id, 5), line(socks.id, 2)]),
-    );
+    response
+        .assert_redirect_to("/cart")
+        .assert_session_missing("cart");
+
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": mug.id, "quantity": 1 }),
+    )
+    .await;
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": brush.id, "quantity": 5 }),
+    )
+    .await;
+    app.assert_database_has(
+        "cart_items",
+        json!({ "product_id": socks.id, "quantity": 2 }),
+    )
+    .await;
 
     let page = app
         .post("/checkout")
@@ -392,18 +472,22 @@ async fn order_confirmation_renders_the_order_and_items_and_persists_on_reload(
     let mug = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
     let brush = create_product("Desk Brush", "desk-brush", 1800, 4).await?;
 
-    app.post("/checkout")
+    let placed = app
+        .post("/checkout")
         .from("/cart")
         .with_session(session_cart(&[line(mug.id, 2), line(brush.id, 1)]))
         .form(valid_form())
-        .await
-        .assert_redirect();
+        .await;
+    placed.assert_redirect();
 
     let order = Order::query().first().await?.expect("checkout creates an order");
     let path = format!("/orders/{}", order.id);
 
+    // The receipt is session-scoped, so the follow-up GET must carry the
+    // session cookie the checkout response set.
     for _ in 0..2 {
         app.get(path.as_str())
+            .with_cookies_from(&placed)
             .await
             .assert_ok()
             .assert_inertia()
@@ -434,17 +518,19 @@ async fn order_confirmation_keeps_the_item_snapshot_after_the_product_is_deleted
 ) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
 
-    app.post("/checkout")
+    let placed = app
+        .post("/checkout")
         .from("/cart")
         .with_session(session_cart(&[line(product.id, 2)]))
         .form(valid_form())
-        .await
-        .assert_redirect();
+        .await;
+    placed.assert_redirect();
 
     let order = Order::query().first().await?.expect("checkout creates an order");
     product.delete().await?;
 
     app.get(format!("/orders/{}", order.id))
+        .with_cookies_from(&placed)
         .await
         .assert_ok()
         .assert_inertia()
@@ -475,4 +561,149 @@ async fn order_confirmation_keeps_the_item_snapshot_after_the_product_is_deleted
 #[laravel::test]
 async fn order_confirmation_returns_404_for_a_missing_order(app: Application) {
     app.get("/orders/999999999").await.assert_not_found();
+}
+
+#[laravel::test]
+async fn order_confirmation_is_private_to_the_session_that_placed_it(app: Application) -> laravel::Result<()> {
+    // An order exists in the database...
+    let order = create!(Order {
+        customer_name: "Ada Lovelace",
+        customer_email: "ada@example.com",
+        total_cents: 2400,
+    })
+    .await?;
+
+    // ...but a session that never placed it must not read the receipt.
+    app.get(format!("/orders/{}", order.id))
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_session_cannot_read_another_sessions_order(app: Application) -> laravel::Result<()> {
+    let mug = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+
+    // Session places an order and keeps its receipt link.
+    app.post("/checkout")
+        .from("/cart")
+        .with_session(session_cart(&[line(mug.id, 1)]))
+        .form(valid_form())
+        .await
+        .assert_redirect();
+
+    let placed = Order::query().first().await?.expect("checkout creates an order");
+
+    // A different session with no placed-order marker gets a 404.
+    app.get(format!("/orders/{}", placed.id))
+        .with_session(json!({}))
+        .await
+        .assert_not_found();
+
+    // A session holding a *different* placed-order id also gets a 404.
+    app.get(format!("/orders/{}", placed.id))
+        .with_session(json!({ "placed_order_id": placed.id + 1 }))
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_repeated_checkout_with_the_same_idempotency_key_returns_the_original_order(
+    app: Application,
+) -> laravel::Result<()> {
+    let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+
+    let first = app
+        .post("/checkout")
+        .from("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .form(valid_form_with_key("attempt-123"))
+        .await;
+
+    let order = Order::query().first().await?.expect("first checkout places an order");
+    first.assert_redirect_to(format!("/orders/{}", order.id));
+
+    app.assert_database_has("orders", json!({ "id": order.id, "idempotency_key": "attempt-123" }))
+        .await;
+
+    // The retry — a double-click or a lost response — cannot place a second
+    // order: the unique key routes it back to the first.
+    let second = app
+        .post("/checkout")
+        .from("/cart")
+        .with_cookies_from(&first)
+        .form(valid_form_with_key("attempt-123"))
+        .await;
+
+    second.assert_redirect_to(format!("/orders/{}", order.id));
+
+    app.assert_database_count("orders", 1).await;
+    app.assert_database_count("order_items", 1).await;
+    app.assert_database_has("products", json!({ "id": product.id, "stock": 9 }))
+        .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn two_sessions_cannot_both_buy_the_last_unit(app: Application) -> laravel::Result<()> {
+    let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 1).await?;
+
+    // Session A buys the last unit.
+    app.post("/checkout")
+        .from("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .form(valid_form_with_key("session-a"))
+        .await
+        .assert_redirect();
+
+    // Session B still has one in its cart and tries too: stock is gone, so
+    // the checkout is rejected and no second order exists.
+    let rejected = app
+        .post("/checkout")
+        .from("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .form(valid_form_with_key("session-b"))
+        .follow_redirects()
+        .await;
+
+    rejected
+        .assert_ok()
+        .assert_inertia()
+        .component("Store/Cart")
+        .flash("error", "Only 0 left in stock for Enamel Camp Mug.");
+
+    app.assert_database_count("orders", 1).await;
+    app.assert_database_count("order_items", 1).await;
+    app.assert_database_has("products", json!({ "id": product.id, "stock": 0 }))
+        .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_name_with_control_characters_is_rejected_without_a_server_error(
+    app: Application,
+) -> laravel::Result<()> {
+    let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 5).await?;
+
+    // PostgreSQL rejects NUL bytes at insert; validation must catch them
+    // first so the request can never become a 500.
+    app.post("/checkout")
+        .from("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .form(json!({
+            "customer_name": "Ada\u{0000}Lovelace",
+            "customer_email": "ada@example.com",
+        }))
+        .await
+        .assert_redirect_back_with_errors(&["customer_name"]);
+
+    app.assert_database_count("orders", 0).await;
+    app.assert_database_count("order_items", 0).await;
+
+    Ok(())
 }

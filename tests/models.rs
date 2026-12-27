@@ -175,3 +175,51 @@ async fn deleting_an_order_cascades_to_its_order_items(app: Application) -> lara
     app.assert_database_empty("order_items").await;
     Ok(())
 }
+
+#[laravel::test]
+async fn database_rejects_values_that_violate_domain_constraints(app: Application) -> laravel::Result<()> {
+    // The CHECK constraints back the typed models for every other writer:
+    // negative money, negative stock and non-positive quantities cannot be
+    // persisted even by direct inserts.
+    let negative_total = create!(Order {
+        customer_name: "Ada Lovelace",
+        customer_email: "ada@example.com",
+        total_cents: -1,
+    })
+    .await;
+    assert!(negative_total.is_err());
+
+    let negative_price = create!(Product {
+        name: "Impossible Mug",
+        slug: "impossible-mug",
+        description: "A price below zero cannot exist.",
+        price_cents: -100,
+        stock: 5,
+        image_url: None::<String>,
+    })
+    .await;
+    assert!(negative_price.is_err());
+
+    let order = create!(Order {
+        customer_name: "Ada Lovelace",
+        customer_email: "ada@example.com",
+        total_cents: 100,
+    })
+    .await?;
+
+    let zero_quantity = create!(OrderItem {
+        order_id: order.id,
+        product_id: None,
+        product_name: "Enamel Camp Mug",
+        unit_price_cents: 100,
+        quantity: 0,
+        line_total_cents: 0,
+    })
+    .await;
+    assert!(zero_quantity.is_err());
+
+    // The valid order from above is the only one that persisted.
+    app.assert_database_count("orders", 1).await;
+
+    Ok(())
+}
