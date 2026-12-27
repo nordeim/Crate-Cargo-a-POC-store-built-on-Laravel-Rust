@@ -13,6 +13,7 @@ pub fn routes(route: &mut Router) {
     // Checkout writes orders and consumes stock: bound it well below what a
     // human needs, in its own bucket so it never shares budget with the
     // read-heavy store routes.
+    route.get("/checkout", checkout::create);
     route
         .post("/checkout", checkout::store)
         .middleware(Throttle::per_minute(10).bucket("checkout"));

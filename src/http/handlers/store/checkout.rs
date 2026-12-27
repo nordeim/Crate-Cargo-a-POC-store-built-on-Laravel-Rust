@@ -5,7 +5,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::http::handlers::store::cart::{self, current_cart, lock_cart, product_id_i64};
+use crate::http::handlers::store::cart::{self, current_cart, lock_cart, product_id_i64, resolve};
 use crate::models::{CartItem, Order, OrderItem, Product};
 
 /// Session key holding the id of the order this session placed last. Order
@@ -71,6 +71,20 @@ fn build_snapshots(lines: &[CartItem], products: &HashMap<u64, Product>) -> Resu
     }
 
     Ok(snapshots)
+}
+
+/// The focused checkout step: the resolved crate next to the short form.
+pub async fn create(session: Session) -> laravel::Result<Page> {
+    let cart = current_cart(&session).await?;
+    let resolved = resolve(cart.id).await?;
+
+    Ok(inertia::render(
+        "Store/Checkout",
+        props! {
+            cart => resolved.items,
+            subtotal => resolved.subtotal,
+        },
+    ))
 }
 
 pub async fn store(session: Session, Valid(input): Valid<CheckoutInput>) -> laravel::Result<Redirect> {
@@ -199,12 +213,11 @@ pub async fn store(session: Session, Valid(input): Valid<CheckoutInput>) -> lara
         CheckoutOutcome::Empty => {
             inertia::flash("error", "Your cart is empty.")?;
 
-            Ok(Redirect::to("/cart"))
+            Ok(Redirect::to("/checkout"))
         }
         CheckoutOutcome::Rejected(message) => {
             inertia::flash("error", message)?;
-
-            Ok(Redirect::to("/cart"))
+            Ok(Redirect::to("/checkout"))
         }
     }
 }

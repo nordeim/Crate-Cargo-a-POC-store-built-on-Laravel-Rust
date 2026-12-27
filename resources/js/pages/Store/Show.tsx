@@ -1,122 +1,64 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import { type ReactNode } from 'react';
 
 import AddToCartForm from '../../components/AddToCartForm';
 import ProductImage from '../../components/ProductImage';
-import StockBadge from '../../components/StockBadge';
 import StoreLayout from '../../components/StoreLayout';
-import { formatMoney } from '../../lib/money';
-import type { Product } from '../../types/store';
+import { stockLine } from '../../components/StockBadge';
+import { craftFor } from '../../lib/catalog-craft';
+import { money } from '../../lib/money';
+import type { Product, SharedCart, SharedProps } from '../../types/store';
 
 interface Props {
     product: Product;
 }
 
-const updatedFormatter = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
-
 export default function Show({ product }: Props) {
+    const { props } = usePage<SharedProps>();
+    const cart = (props.cart ?? { count: 0, subtotal: 0, items: [] }) as SharedCart;
+    const craft = craftFor(product.slug);
     const soldOut = product.stock === 0;
-    const figureNumber = String(product.id).padStart(2, '0');
+    const inCrate = cart.items.find((item) => item.product_id === product.id)?.quantity ?? 0;
 
     return (
-        <StoreLayout>
-            <Head title={`${product.name} — Crate & Cargo`} />
-
-            <nav aria-label="Breadcrumb">
-                <ol className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em]">
-                    <li>
-                        <Link
-                            href="/"
-                            className="text-ink-soft hovers:text-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-                        >
-                            Catalog
-                        </Link>
-                    </li>
-                    <li aria-hidden="true" className="text-ink-soft">
-                        /
-                    </li>
-                    <li aria-current="page" className="max-w-[16rem] truncate text-ink-soft">
-                        {product.name}
-                    </li>
-                </ol>
-            </nav>
-
-            <article className="mt-6 grid gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start lg:gap-12">
-                <figure className="border-2 border-ink bg-kraft shadow-hard-lg">
-                    <div className="group aspect-[4/3] overflow-hidden">
-                        <ProductImage product={product} label="No image" />
+        <>
+            <Head title={`${product.name} · Crate & Cargo`} />
+            <article className="grid lg:min-h-[calc(100dvh-20rem)] lg:grid-cols-2">
+                <div className="flex items-center justify-center p-0" style={{ backgroundColor: craft.color }}>
+                    <div className="w-full max-w-2xl">
+                        <ProductImage src={product.image_url} alt={product.name} ratio="aspect-square" />
                     </div>
-                    <figcaption className="flex items-baseline justify-between gap-3 border-t-2 border-ink bg-paper px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-soft">
-                        <span>Fig. {figureNumber}</span>
-                        <span className="truncate">{product.name}</span>
-                    </figcaption>
-                </figure>
-
-                <div className="flex flex-col gap-6">
-                    <div>
-                        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-oxide">
-                            Catalog · Item No. {figureNumber}
-                        </p>
-                        <h1 className="mt-2 font-serif text-4xl leading-[1.05] sm:text-5xl">{product.name}</h1>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3">
-                        <p className="font-mono text-2xl">{formatMoney(product.price_cents)}</p>
-                        <StockBadge stock={product.stock} />
-                    </div>
-
-                    <p className="text-base leading-relaxed text-ink-soft">{product.description}</p>
-
-                    <dl className="grid grid-cols-2 border-y-2 border-ink/20 font-mono text-[10px] uppercase tracking-[0.16em]">
-                        <div className="border-r border-ink/20 py-3 pr-3">
-                            <dt className="text-ink-soft">Catalog ref.</dt>
-                            <dd className="mt-1.5 break-all text-[11px] normal-case tracking-normal">{product.slug}</dd>
-                        </div>
-                        <div className="border-r border-ink/20 py-3 pl-3">
-                            <dt className="text-ink-soft">Availability</dt>
-                            <dd className="mt-1.5 text-[11px]">{soldOut ? 'Sold out' : `${product.stock} in stock`}</dd>
-                        </div>
-                        <div className="border-r border-t border-ink/20 py-3 pr-3">
-                            <dt className="text-ink-soft">Unit price</dt>
-                            <dd className="mt-1.5 text-[11px]">{formatMoney(product.price_cents)}</dd>
-                        </div>
-                        <div className="border-t border-ink/20 py-3 pl-3">
-                            <dt className="text-ink-soft">Manifest updated</dt>
-                            <dd className="mt-1.5 text-[11px]">
-                                {updatedFormatter.format(new Date(product.updated_at))}
-                            </dd>
-                        </div>
-                    </dl>
-
-                    <div className="border-2 border-ink bg-paper p-5 shadow-hard-lg lg:sticky lg:top-24">
-                        <div className="flex items-baseline justify-between gap-4">
-                            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-ink-soft">
-                                Pack this item
-                            </p>
-                            <p className="font-mono text-xl">{formatMoney(product.price_cents)}</p>
-                        </div>
-
-                        <div className="mt-4 flex flex-col gap-2">
-                            <AddToCartForm product={product} />
-                            {soldOut ? (
-                                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-soft">
-                                    Sold out — this item is on its way back.
-                                </p>
-                            ) : (
-                                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-soft">
-                                    Packed with care · Proof of concept — no payment is collected.
-                                </p>
-                            )}
-                        </div>
-                    </div>
-
-                    <Link
-                        href="/"
-                        className="inline-flex items-center gap-2 self-start font-mono text-[11px] uppercase tracking-[0.16em] text-ink-soft hovers:text-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-                    >
-                        <span aria-hidden="true">←</span> Back to the manifest
+                </div>
+                <div className="flex flex-col justify-center px-5 py-10 sm:px-12">
+                    <Link href="/" className="mb-6 self-start underline underline-offset-4">
+                        ← All goods
                     </Link>
+                    <h1 className="font-display text-6xl leading-[0.9] font-black uppercase sm:text-7xl">
+                        {product.name}
+                    </h1>
+                    <p className="mt-4 font-display text-4xl font-bold tabular-nums">{money(product.price_cents)}</p>
+                    <p className="mt-5 max-w-lg text-lg leading-relaxed text-navy/80">{product.description}</p>
+                    <div className="mt-8">
+                        <AddToCartForm productId={product.id} priceCents={product.price_cents} disabled={soldOut} />
+                    </div>
+                    <p className="mt-3 text-sm text-navy-soft">
+                        {stockLine(product.stock)}
+                        {inCrate > 0 && ` ${inCrate} in your crate.`}
+                    </p>
+                    {craft.facts.length > 0 && (
+                        <dl className="mt-8 max-w-lg divide-y divide-navy/15 border-y border-navy/15">
+                            {craft.facts.map(([label, value]) => (
+                                <div key={label} className="flex justify-between gap-4 py-3">
+                                    <dt className="text-navy-soft">{label}</dt>
+                                    <dd className="font-semibold">{value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    )}
                 </div>
             </article>
-        </StoreLayout>
+        </>
     );
 }
+
+Show.layout = (page: ReactNode) => <StoreLayout>{page}</StoreLayout>;

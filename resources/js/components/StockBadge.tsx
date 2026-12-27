@@ -1,29 +1,33 @@
-/** Low-stock threshold: at or below this, the badge turns to oxide. */
-const LOW_STOCK_THRESHOLD = 5;
+interface StockBadgeProps {
+    stock: number;
+    /** Tile accent class; scarcity chips sit on the tile's own ink colour. */
+    className?: string;
+}
 
 /**
- * Tiered stock indicator — sold out in solid oxide, low stock in oxide
- * outline, everything else quiet forest.
+ * Honest availability copy: only stock states the domain actually has.
+ * "Sold out" overlays the photograph; scarcity notes sit beside the price
+ * and inherit the tile's ink colour.
  */
-export default function StockBadge({ stock }: { stock: number }) {
+export default function StockBadge({ stock, className = '' }: StockBadgeProps) {
     if (stock === 0) {
         return (
-            <span className="border border-oxide bg-oxide px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-paper">
+            <span className={`absolute top-4 left-4 bg-bone px-3 py-1 text-sm font-semibold text-navy ${className}`}>
                 Sold out
             </span>
         );
     }
 
-    const low = stock <= LOW_STOCK_THRESHOLD;
+    if (stock <= 5) {
+        return <span className={`text-sm font-semibold ${className}`}>Only {stock} left</span>;
+    }
 
-    return (
-        <span
-            className={
-                'border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] ' +
-                (low ? 'border-oxide bg-paper text-oxide' : 'border-forest bg-paper text-forest')
-            }
-        >
-            {low ? `Only ${stock} left` : `In stock · ${stock}`}
-        </span>
-    );
+    return null;
+}
+
+/** The availability sentence for the product page. */
+export function stockLine(stock: number): string {
+    if (stock === 0) return 'Not available right now.';
+    if (stock <= 5) return `Only ${stock} left.`;
+    return 'In stock.';
 }

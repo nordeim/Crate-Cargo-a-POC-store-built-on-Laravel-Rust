@@ -45,7 +45,7 @@ async fn store_seeder_creates_the_catalogue_in_a_stable_order(app: Application) 
 }
 
 #[laravel::test]
-async fn store_seeder_includes_a_sold_out_product_and_one_without_an_image(app: Application) -> laravel::Result<()> {
+async fn store_seeder_includes_a_sold_out_product_and_every_line_has_a_photo(app: Application) -> laravel::Result<()> {
     app.seed(seeders::store).await;
 
     let sold_out = Product::query()
@@ -55,11 +55,11 @@ async fn store_seeder_includes_a_sold_out_product_and_one_without_an_image(app: 
     assert_eq!(sold_out.name, "Desk Brush");
     assert_eq!(sold_out.stock, 0);
 
-    let without_image = Product::query()
-        .filter(Product::slug.eq("wool-blend-socks"))
-        .first_or_fail()
-        .await?;
-    assert_eq!(without_image.image_url, None);
+    // Every seeded line now carries its product photograph; the no-image
+    // fallback is exercised by the factory's `without_image` state instead.
+    for product in Product::query().get().await? {
+        assert!(product.image_url.is_some(), "{} has no photo", product.slug);
+    }
 
     Ok(())
 }
@@ -89,7 +89,7 @@ async fn seeded_image_urls_are_local_files_that_exist(app: Application) -> larav
         with_images += 1;
     }
 
-    assert_eq!(with_images, 5);
+    assert_eq!(with_images, 6);
     Ok(())
 }
 

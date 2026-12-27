@@ -10,12 +10,6 @@ export interface Product {
     updated_at: string;
 }
 
-/** The shape stored in the session under the `cart` key. */
-export interface CartLine {
-    product_id: number;
-    quantity: number;
-}
-
 /** A cart line resolved against the live product row for display. */
 export interface CartItem {
     product_id: number;
@@ -26,6 +20,13 @@ export interface CartItem {
     stock: number;
     quantity: number;
     line_total_cents: number;
+}
+
+/** The whole cart shared with every page: header, drawer and checkout read it. */
+export interface SharedCart {
+    count: number;
+    subtotal: number;
+    items: CartItem[];
 }
 
 export interface Order {
@@ -60,5 +61,9 @@ export interface FlashMessages {
 export interface SharedProps {
     name: string;
     cartCount?: number;
+    cart?: SharedCart;
     [key: string]: unknown;
 }
+
+/** The highest quantity any line may hold. Mirrors the backend cap. */
+export const MAX_PER_LINE = 99;

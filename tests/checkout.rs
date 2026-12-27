@@ -40,18 +40,18 @@ async fn create_product(name: &str, slug: &str, price_cents: i64, stock: u32) ->
 }
 
 #[laravel::test]
-async fn checkout_with_an_empty_cart_redirects_to_cart_with_an_error(app: Application) -> laravel::Result<()> {
+async fn checkout_with_an_empty_cart_redirects_to_checkout_with_an_error(app: Application) -> laravel::Result<()> {
     app.post("/checkout")
         .form(valid_form())
         .await
-        .assert_redirect_to("/cart");
+        .assert_redirect_to("/checkout");
 
     let response = app.post("/checkout").form(valid_form()).follow_redirects().await;
 
     response
         .assert_ok()
         .assert_inertia()
-        .component("Store/Cart")
+        .component("Store/Checkout")
         .has_count("cart", 0)
         .flash("error", "Your cart is empty.");
 
@@ -90,11 +90,8 @@ async fn checkout_requires_a_customer_name_and_a_valid_email(app: Application) -
             .assert_redirect_back_with_errors(&[field]);
 
         // The cart is untouched by a validation failure.
-        app.assert_database_has(
-            "cart_items",
-            json!({ "product_id": product.id, "quantity": 1 }),
-        )
-        .await;
+        app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 1 }))
+            .await;
     }
 
     app.assert_database_count("orders", 0).await;
@@ -131,11 +128,8 @@ async fn checkout_rejects_over_length_customer_fields(app: Application) -> larav
             .await
             .assert_redirect_back_with_errors(&[field]);
 
-        app.assert_database_has(
-            "cart_items",
-            json!({ "product_id": product.id, "quantity": 1 }),
-        )
-        .await;
+        app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 1 }))
+            .await;
     }
 
     app.assert_database_count("orders", 0).await;
@@ -279,21 +273,13 @@ async fn checkout_rejects_a_product_deleted_after_it_was_added(app: Application)
         .form(valid_form())
         .await;
 
-    response
-        .assert_redirect_to("/cart")
-        .assert_session_missing("cart");
+    response.assert_redirect_to("/checkout").assert_session_missing("cart");
 
     // The rejection keeps the cart exactly as it was, stale line included.
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": mug.id, "quantity": 1 }),
-    )
-    .await;
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": brush_id, "quantity": 2 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": mug.id, "quantity": 1 }))
+        .await;
+    app.assert_database_has("cart_items", json!({ "product_id": brush_id, "quantity": 2 }))
+        .await;
 
     let page = app
         .post("/checkout")
@@ -305,7 +291,7 @@ async fn checkout_rejects_a_product_deleted_after_it_was_added(app: Application)
 
     page.assert_ok()
         .assert_inertia()
-        .component("Store/Cart")
+        .component("Store/Checkout")
         .flash("error", "One of your items is no longer available.");
 
     app.assert_database_count("orders", 0).await;
@@ -326,15 +312,10 @@ async fn checkout_rejects_quantities_above_live_stock(app: Application) -> larav
         .form(valid_form())
         .await;
 
-    response
-        .assert_redirect_to("/cart")
-        .assert_session_missing("cart");
+    response.assert_redirect_to("/checkout").assert_session_missing("cart");
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 3 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 3 }))
+        .await;
     app.assert_database_has("products", json!({ "id": product.id, "stock": 2 }))
         .await;
 
@@ -348,7 +329,7 @@ async fn checkout_rejects_quantities_above_live_stock(app: Application) -> larav
 
     page.assert_ok()
         .assert_inertia()
-        .component("Store/Cart")
+        .component("Store/Checkout")
         .equals("cart.0.quantity", 3)
         .flash("error", "Only 2 left in stock for Enamel Camp Mug.");
 
@@ -375,7 +356,7 @@ async fn checkout_rejects_a_zero_quantity_cart_line(app: Application) -> laravel
         .await
         .assert_ok()
         .assert_inertia()
-        .component("Store/Cart")
+        .component("Store/Checkout")
         .flash("error", "Your cart is empty.");
 
     app.assert_database_count("cart_items", 0).await;
@@ -399,25 +380,14 @@ async fn checkout_creates_nothing_when_a_later_line_is_invalid(app: Application)
         .form(valid_form())
         .await;
 
-    response
-        .assert_redirect_to("/cart")
-        .assert_session_missing("cart");
+    response.assert_redirect_to("/checkout").assert_session_missing("cart");
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": mug.id, "quantity": 1 }),
-    )
-    .await;
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": brush.id, "quantity": 5 }),
-    )
-    .await;
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": socks.id, "quantity": 2 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": mug.id, "quantity": 1 }))
+        .await;
+    app.assert_database_has("cart_items", json!({ "product_id": brush.id, "quantity": 5 }))
+        .await;
+    app.assert_database_has("cart_items", json!({ "product_id": socks.id, "quantity": 2 }))
+        .await;
 
     let page = app
         .post("/checkout")
@@ -429,7 +399,7 @@ async fn checkout_creates_nothing_when_a_later_line_is_invalid(app: Application)
 
     page.assert_ok()
         .assert_inertia()
-        .component("Store/Cart")
+        .component("Store/Checkout")
         .flash("error", "Only 4 left in stock for Desk Brush.");
 
     app.assert_database_count("orders", 0).await;
@@ -458,7 +428,7 @@ async fn a_second_checkout_after_success_reports_an_empty_cart(app: Application)
         .form(valid_form())
         .await;
 
-    second.assert_redirect_to("/cart").assert_session_missing("cart");
+    second.assert_redirect_to("/checkout").assert_session_missing("cart");
 
     app.assert_database_count("orders", 1).await;
     app.assert_database_count("order_items", 1).await;
@@ -574,9 +544,7 @@ async fn order_confirmation_is_private_to_the_session_that_placed_it(app: Applic
     .await?;
 
     // ...but a session that never placed it must not read the receipt.
-    app.get(format!("/orders/{}", order.id))
-        .await
-        .assert_not_found();
+    app.get(format!("/orders/{}", order.id)).await.assert_not_found();
 
     Ok(())
 }
@@ -673,7 +641,7 @@ async fn two_sessions_cannot_both_buy_the_last_unit(app: Application) -> laravel
     rejected
         .assert_ok()
         .assert_inertia()
-        .component("Store/Cart")
+        .component("Store/Checkout")
         .flash("error", "Only 0 left in stock for Enamel Camp Mug.");
 
     app.assert_database_count("orders", 1).await;
@@ -685,9 +653,7 @@ async fn two_sessions_cannot_both_buy_the_last_unit(app: Application) -> laravel
 }
 
 #[laravel::test]
-async fn a_name_with_control_characters_is_rejected_without_a_server_error(
-    app: Application,
-) -> laravel::Result<()> {
+async fn a_name_with_control_characters_is_rejected_without_a_server_error(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 5).await?;
 
     // PostgreSQL rejects NUL bytes at insert; validation must catch them

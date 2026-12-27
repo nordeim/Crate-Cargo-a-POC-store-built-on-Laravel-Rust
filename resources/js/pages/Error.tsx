@@ -1,32 +1,64 @@
-import { Link } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 
-interface Props {
-    error: {
-        status: number;
-        message: string;
-    };
+import StoreLayout from '../components/StoreLayout';
+
+interface ErrorProps {
+    status: number;
 }
 
-export default function Error({ error }: Props) {
+/**
+ * The fallback page. Each status says what actually happened in plain
+ * language — a single "no entry for this route" line for every error told
+ * 500s from 404s, which helps nobody.
+ */
+const COPY: Record<number, { title: string; body: string }> = {
+    403: {
+        title: 'Not allowed',
+        body: 'You cannot do that from here. If you followed a link on the site, it may be out of date.',
+    },
+    404: {
+        title: 'Lost crate',
+        body: 'This page does not exist — it may have moved, or the link may be wrong. Nothing of value was lost.',
+    },
+    409: {
+        title: 'Someone beat you to it',
+        body: 'The goods you were checking out changed under you — stock ran out while your order was being placed. Your crate is unchanged; open it to review quantities.',
+    },
+    419: {
+        title: 'Session expired',
+        body: 'Your session timed out for safety. Reload the page and try again.',
+    },
+    429: {
+        title: 'Too many requests',
+        body: 'You are going faster than we can pack. Wait a moment and try again.',
+    },
+    500: {
+        title: 'Our mistake',
+        body: 'Something broke on our side. It has been noted — please try again in a moment.',
+    },
+    503: {
+        title: 'Down for maintenance',
+        body: 'The store is briefly closed. It will be back shortly.',
+    },
+};
+
+export default function Error({ status }: ErrorProps) {
+    const copy = COPY[status] ?? {
+        title: `Error ${status}`,
+        body: 'Something unexpected happened. Please head back to the goods and try again.',
+    };
+
     return (
-        <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-paper px-6 py-16 font-sans text-ink">
-            <main className="w-full max-w-md border-2 border-ink bg-paper-deep/60 p-8 text-center shadow-hard-lg sm:p-10">
-                <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-oxide">Lost crate</p>
-                <p className="mt-4 font-serif text-6xl leading-none sm:text-7xl">{error.status}</p>
-                <p className="mt-4 text-sm leading-relaxed text-ink-soft">
-                    This crate never arrived. The manifest has no entry for this route.
-                </p>
-                <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-soft">{error.message}</p>
-                <Link
-                    href="/"
-                    className="mt-8 inline-flex border-2 border-ink bg-ink px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-paper shadow-hard-sm transition-[translate,box-shadow,border-color,background-color] hovers:border-oxide hovers:bg-oxide active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-                >
-                    Back to the manifest
+        <StoreLayout>
+            <Head title={`${copy.title} · Crate & Cargo`} />
+            <div className="mx-auto w-full max-w-xl px-5 py-24 text-center">
+                <p className="font-mono text-sm tracking-widest uppercase">Error {status}</p>
+                <h1 className="font-display mt-2 text-6xl leading-[0.9] font-black uppercase">{copy.title}</h1>
+                <p className="mt-4 text-lg text-navy-soft">{copy.body}</p>
+                <Link href="/" className="mt-8 inline-flex min-h-12 items-center bg-navy px-7 font-semibold text-bone">
+                    Back to the goods
                 </Link>
-            </main>
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-soft">
-                Crate & Cargo — field goods, packed with care.
-            </p>
-        </div>
+            </div>
+        </StoreLayout>
     );
 }

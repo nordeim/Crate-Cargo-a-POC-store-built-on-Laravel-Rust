@@ -1,0 +1,15 @@
+pi --session 01a2a513-2042-76b0-bf4c-dfd0469d991f
+
+/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust (main)
+↑1.3M ↓64k R4.1M 16.2%/1.0M (auto)                                                                                                                                         ~z-ai/glm-latest:free • high
+To resume this session:
+pi --session 01a2a7ac-fed1-7733-afcc-37bef4003b43
+(venv) pete@pop-os:/Home1/project/Crate-Cargo-a-POC-store-built-on-Laravel-Rust
+
+pi -ne --provider openrouter --model "z-ai/glm-5.3:free" --session 01a2a7ac-fed1-7733-afcc-37bef4003b43
+
+pi -ne --provider openrouter --model "~z-ai/glm-latest:free" --session 01a2a7ac-fed1-7733-afcc-37bef4003b43
+
+$ ssh -i ~/.ssh/id_ed25519_laravel_container -p 2222 pete@localhost "ps aux | grep 'release/crate-and-cargo' | grep -v grep | head -2; echo '--- served ---'; curl -s http://127.0.0.1:8008/
+ | grep -oE 'assets/Index-[^\"]+\.js' | head -1; echo '--- on disk ---'; ls /app/crate-Cargo-a-POC-store-built-on-Laravel-Rust/public/build/assets/ | grep -E '^Index'" 2>&1 | grep -v
+ gssapiauthentication (timeout 30s)

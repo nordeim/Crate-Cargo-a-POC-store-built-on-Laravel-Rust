@@ -1,25 +1,71 @@
-import { Form } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
+import { useState } from 'react';
 
-import type { Product } from '../types/store';
+import { money } from '../lib/money';
 
 interface AddToCartFormProps {
-    product: Product;
+    productId: number;
+    /** Compact renders the tile's short outline action. */
+    compact?: boolean;
+    label?: string;
+    /** Price shown on the product page's primary action. */
+    priceCents?: number;
+    disabled?: boolean;
 }
 
-export default function AddToCartForm({ product }: AddToCartFormProps) {
-    const soldOut = product.stock === 0;
+/**
+ * The add action. Scroll and focus never move (preserveScroll + a button
+ * that is aria-disabled, not disabled, while pending) so the page stays put
+ * and keyboard focus is never dropped to the body.
+ */
+export default function AddToCartForm({
+    productId,
+    compact = false,
+    label,
+    priceCents,
+    disabled = false,
+}: AddToCartFormProps) {
+    const [pending, setPending] = useState(false);
+
+    const add = () => {
+        if (pending || disabled) return;
+        setPending(true);
+
+        router.post(
+            `/cart/items/${productId}`,
+            {},
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onFinish: () => setPending(false),
+            },
+        );
+    };
+
+    const text = label ?? 'Add to crate';
+
+    if (compact) {
+        return (
+            <button
+                type="button"
+                onClick={add}
+                aria-disabled={pending}
+                className="min-h-11 border-2 border-current px-5 font-semibold transition-colors hovers:bg-bone hovers:text-navy aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+            >
+                Add
+            </button>
+        );
+    }
 
     return (
-        <Form action={`/cart/items/${product.id}`} method="post" disableWhileProcessing className="flex-1">
-            {({ processing }) => (
-                <button
-                    type="submit"
-                    disabled={soldOut || processing}
-                    className="w-full cursor-pointer border-2 border-ink bg-ink px-3 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-paper shadow-hard-sm transition-[translate,box-shadow,border-color,background-color] hovers:border-oxide hovers:bg-oxide active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide disabled:cursor-not-allowed disabled:border-ink/30 disabled:bg-transparent disabled:text-ink-soft disabled:shadow-none"
-                >
-                    {soldOut ? 'Sold out' : processing ? 'Adding…' : 'Add to cart'}
-                </button>
-            )}
-        </Form>
+        <button
+            type="button"
+            onClick={add}
+            disabled={disabled}
+            aria-disabled={pending}
+            className="min-h-12 w-full max-w-sm bg-navy px-7 text-lg font-semibold text-bone transition-colors hovers:bg-navy-deep aria-disabled:cursor-not-allowed aria-disabled:opacity-40 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+            {disabled ? 'Sold out' : `${text}${priceCents === undefined ? '' : ` · ${money(priceCents)}`}`}
+        </button>
     );
 }

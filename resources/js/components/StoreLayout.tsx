@@ -1,113 +1,83 @@
 import { Link, usePage } from '@inertiajs/react';
-import { type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
+import CrateDrawer from './CrateDrawer';
 import ToastStack from './ToastStack';
-import type { SharedProps } from '../types/store';
+import type { SharedCart, SharedProps } from '../types/store';
 
 interface StoreLayoutProps {
     children: ReactNode;
 }
 
+function readCart(props: SharedProps): SharedCart {
+    if (props.cart && typeof props.cart === 'object') {
+        return props.cart as SharedCart;
+    }
+
+    return { count: 0, subtotal: 0, items: [] };
+}
+
+/**
+ * The persistent shell: header, footer, cart drawer and toast host. Assigned
+ * to every page via `Page.layout` so it stays mounted across navigation —
+ * toasts and undo state survive page changes.
+ */
 export default function StoreLayout({ children }: StoreLayoutProps) {
     const { url, props } = usePage<SharedProps>();
-    const cartCount = typeof props.cartCount === 'number' ? props.cartCount : 0;
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    const cart = readCart(props);
 
-    const handleBackToTop = () => {
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
-    };
+    const isCartPage = url === '/cart' || url === '/checkout';
+    const openDrawer = () => setDrawerOpen(true);
 
     return (
-        <div className="flex min-h-screen flex-col bg-paper font-sans text-ink">
-            <div
-                aria-hidden="true"
-                className="pointer-events-none fixed inset-0 z-30 texture-grain opacity-[0.05] mix-blend-multiply [@media(prefers-contrast:more)]:hidden"
-            />
-
+        <div className="flex min-h-dvh flex-col bg-bone font-sans text-navy">
             <a
                 href="#main"
-                className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:border-2 focus:border-ink focus:bg-paper focus:px-3 focus:py-2 focus:font-mono focus:text-xs focus:uppercase focus:tracking-[0.16em]"
+                className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-sun focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-navy"
             >
                 Skip to content
             </a>
 
-            <header className="sticky top-0 z-40 border-b-2 border-ink bg-paper/95 backdrop-blur-sm">
-                <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
+            <header className="sticky top-0 z-40 bg-navy text-bone">
+                <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 px-4 sm:px-8">
                     <Link
                         href="/"
-                        className="flex items-baseline gap-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-oxide"
+                        className="font-display text-xl leading-none font-black tracking-wide uppercase whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sun sm:text-3xl"
                     >
-                        <span className="font-serif text-2xl leading-none tracking-tight sm:text-[1.75rem]">
-                            Crate <span className="text-oxide">&</span> Cargo
-                        </span>
-                        <span className="hidden font-mono text-[10px] uppercase tracking-[0.22em] text-ink-soft sm:inline">
-                            Field goods
-                        </span>
+                        Crate <span className="text-sun">&</span> Cargo
                     </Link>
-
-                    <nav
-                        aria-label="Primary"
-                        className="flex items-center gap-5 font-mono text-[11px] uppercase tracking-[0.16em] sm:gap-7 sm:text-xs"
-                    >
-                        <Link
-                            href="/"
-                            className="border-b border-transparent pb-0.5 hovers:border-ink hovers:text-oxide focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-oxide"
-                        >
-                            Catalog
-                        </Link>
+                    <nav aria-label="Primary" className="flex items-center gap-2 sm:gap-6">
                         <Link
                             href="/cart"
-                            className="inline-flex items-center gap-1.5 border-b border-transparent pb-0.5 hovers:border-ink hovers:text-oxide focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-oxide"
+                            aria-current={url === '/cart' ? 'page' : undefined}
+                            className="hidden py-2 underline-offset-8 hovers:underline aria-[current=page]:underline sm:block"
                         >
-                            Cart
-                            <span
-                                key={cartCount}
-                                aria-hidden="true"
-                                className="inline-flex min-w-5 justify-center border border-ink px-1 py-0.5 text-[10px] leading-none motion-safe:animate-badge-pop"
-                            >
-                                {cartCount}
-                            </span>
-                            <span className="sr-only">({cartCount} items)</span>
+                            Full crate
                         </Link>
+                        <button
+                            type="button"
+                            onClick={openDrawer}
+                            aria-label={`Open your crate, ${cart.count} ${cart.count === 1 ? 'item' : 'items'}`}
+                            className="min-h-10 rounded-none bg-bone px-3 py-2 text-sm font-semibold whitespace-nowrap text-navy transition-colors hovers:bg-sun sm:px-4"
+                        >
+                            Crate <span className="tabular-nums">({cart.count})</span>
+                        </button>
                     </nav>
                 </div>
             </header>
 
-            <ToastStack />
-
-            <main
-                id="main"
-                key={url}
-                className="mx-auto w-full max-w-6xl flex-1 px-5 py-8 sm:px-8 sm:py-12 motion-safe:animate-fade-rise"
-            >
+            <main id="main" className="flex flex-1 flex-col">
                 {children}
             </main>
 
-            <footer className="border-t-2 border-ink bg-paper-deep/50">
-                <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-8 sm:px-8">
-                    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-                        <div>
-                            <p className="font-serif text-xl leading-none">
-                                Crate <span className="text-oxide">&</span> Cargo
-                            </p>
-                            <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-soft">
-                                Field goods, packed with care.
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={handleBackToTop}
-                            className="cursor-pointer self-start border-2 border-ink bg-paper px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] shadow-hard-sm transition-[translate,box-shadow] hovers:border-oxide hovers:text-oxide active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-                        >
-                            Back to top
-                        </button>
-                    </div>
-                    <div className="flex flex-col gap-2 border-t border-dashed border-ink/30 pt-4 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-soft sm:flex-row sm:items-center sm:justify-between">
-                        <p>Proof-of-concept storefront — no payments, no email receipts.</p>
-                        <p>Manifest · Small runs · Priced plainly</p>
-                    </div>
-                </div>
+            <footer className="mt-10 bg-navy px-5 py-8 text-center text-sm text-bone/80">
+                <p>A demo store — no payments are processed and no goods are shipped. Built on Laravel for Rust.</p>
             </footer>
+
+            {!isCartPage && <CrateDrawer open={drawerOpen} cart={cart} onClose={() => setDrawerOpen(false)} />}
+
+            <ToastStack onViewCrate={openDrawer} />
         </div>
     );
 }

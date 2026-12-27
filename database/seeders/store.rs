@@ -48,7 +48,7 @@ pub async fn store() -> laravel::Result<()> {
             description: "A ribbed crew sock in a warm wool blend with a cushioned footbed. Sized to fit most.",
             price_cents: 1600,
             stock: 24,
-            image_url: None::<String>,
+            image_url: Some("/images/products/wool-blend-socks.webp".to_owned()),
         },
         Product {
             name: "Desk Brush",

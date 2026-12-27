@@ -7,3 +7,6 @@ const usd = new Intl.NumberFormat('en-US', {
 export function formatMoney(cents: number): string {
     return usd.format(cents / 100);
 }
+
+/** Short alias used across the storefront. */
+export const money = formatMoney;

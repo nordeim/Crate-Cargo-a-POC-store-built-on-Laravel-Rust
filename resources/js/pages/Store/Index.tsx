@@ -1,7 +1,6 @@
 import { Head } from '@inertiajs/react';
-import { useMemo, useState, type CSSProperties } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 
-import CatalogControls, { type SortKey } from '../../components/CatalogControls';
 import ProductCard from '../../components/ProductCard';
 import StoreLayout from '../../components/StoreLayout';
 import type { Product } from '../../types/store';
@@ -10,135 +9,181 @@ interface Props {
     products: Product[];
 }
 
+type SortKey = 'featured' | 'low' | 'high';
+
+interface Filters {
+    query: string;
+    sort: SortKey;
+    inStock: boolean;
+}
+
+const DEFAULTS: Filters = { query: '', sort: 'featured', inStock: false };
+
+/**
+ * Filters live in the URL (?q= &sort= &stock=) so Back/Forward and shared
+ * links restore the exact catalog view instead of resetting to defaults.
+ */
+function filtersFromUrl(): Filters {
+    const params = new URLSearchParams(window.location.search);
+    const sort = params.get('sort');
+
+    return {
+        query: params.get('q') ?? '',
+        sort: sort === 'low' || sort === 'high' ? sort : 'featured',
+        inStock: params.get('stock') === '1',
+    };
+}
+
+function filtersToUrl(filters: Filters): string {
+    const params = new URLSearchParams();
+
+    if (filters.query !== '') params.set('q', filters.query);
+    if (filters.sort !== 'featured') params.set('sort', filters.sort);
+    if (filters.inStock) params.set('stock', '1');
+
+    const query = params.toString();
+
+    return query === '' ? window.location.pathname : `${window.location.pathname}?${query}`;
+}
+
+function applyFilters(filters: Filters) {
+    window.history.replaceState(window.history.state, '', filtersToUrl(filters));
+}
+
 export default function Index({ products }: Props) {
-    const [query, setQuery] = useState('');
-    const [sort, setSort] = useState<SortKey>('manifest');
-    const [inStockOnly, setInStockOnly] = useState(false);
+    const [filters, setFilters] = useState<Filters>(filtersFromUrl);
 
     const visible = useMemo(() => {
-        const needle = query.trim().toLowerCase();
-        const filtered = products.filter((product) => {
-            if (inStockOnly && product.stock === 0) {
-                return false;
-            }
-
-            if (needle === '') {
-                return true;
-            }
+        const needle = filters.query.trim().toLowerCase();
+        const list = products.filter((product) => {
+            if (filters.inStock && product.stock === 0) return false;
+            if (needle === '') return true;
 
             return product.name.toLowerCase().includes(needle) || product.description.toLowerCase().includes(needle);
         });
 
-        const sorted = [...filtered];
+        if (filters.sort === 'low') list.sort((a, b) => a.price_cents - b.price_cents);
+        if (filters.sort === 'high') list.sort((a, b) => b.price_cents - a.price_cents);
 
-        switch (sort) {
-            case 'price-asc':
-                sorted.sort((a, b) => a.price_cents - b.price_cents);
-                break;
-            case 'price-desc':
-                sorted.sort((a, b) => b.price_cents - a.price_cents);
-                break;
-            case 'name-asc':
-                sorted.sort((a, b) => a.name.localeCompare(b.name));
-                break;
-            case 'name-desc':
-                sorted.sort((a, b) => b.name.localeCompare(a.name));
-                break;
-            default:
-                sorted.sort((a, b) => a.id - b.id);
-        }
+        return list;
+    }, [products, filters]);
 
-        return sorted;
-    }, [products, query, sort, inStockOnly]);
+    const unfiltered = filters.query === '' && filters.sort === 'featured' && !filters.inStock;
 
-    const hasFilters = query !== '' || sort !== 'manifest' || inStockOnly;
+    const change = (next: Filters) => {
+        setFilters(next);
+        applyFilters(next);
+    };
+
+    const scrollToGoods = () => {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        document.getElementById('goods')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+    };
 
     return (
-        <StoreLayout>
-            <Head title="Catalog — Crate & Cargo" />
-
-            <section className="border-b-2 border-ink pb-8 sm:pb-10">
-                <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-oxide">Field goods · Catalog</p>
-                <h1 className="mt-3 max-w-2xl font-serif text-4xl leading-[1.05] sm:text-5xl lg:text-6xl">
-                    Goods that earn their <em className="italic">keep.</em>
-                </h1>
-                <p className="mt-4 max-w-xl text-base leading-relaxed text-ink-soft">
-                    A small, considered crate of everyday tools and staples. Packed in small runs, priced plainly, and
-                    built to be used.
-                </p>
-                <div className="mt-6 flex flex-wrap gap-2">
-                    <span className="border border-ink/40 bg-paper px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-soft">
-                        Manifest No. {String(products.length).padStart(2, '0')}
-                    </span>
-                    <span className="border border-ink/40 bg-paper px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-soft">
-                        Small runs
-                    </span>
-                    <span className="border border-ink/40 bg-paper px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-soft">
-                        Packed with care
-                    </span>
-                </div>
-            </section>
-
-            {products.length > 0 && (
-                <section aria-label="Catalog tools" className="mt-8 sm:mt-10">
-                    <CatalogControls
-                        query={query}
-                        onQueryChange={setQuery}
-                        sort={sort}
-                        onSortChange={setSort}
-                        inStockOnly={inStockOnly}
-                        onInStockOnlyChange={setInStockOnly}
-                        resultCount={visible.length}
-                    />
-                </section>
-            )}
-
-            {products.length === 0 ? (
-                <section className="mt-8 border-2 border-dashed border-ink/40 bg-paper-deep/60 px-6 py-16 text-center sm:mt-10">
-                    <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-oxide">Manifest empty</p>
-                    <p className="mt-3 font-serif text-3xl sm:text-4xl">The shelves are bare.</p>
-                    <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-ink-soft">
-                        The next crate is on its way. Check back soon for the first delivery of field goods.
-                    </p>
-                </section>
-            ) : visible.length === 0 ? (
-                <section className="mt-8 border-2 border-dashed border-ink/40 bg-paper-deep/60 px-6 py-16 text-center sm:mt-10">
-                    <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-oxide">No matches</p>
-                    <p className="mt-3 font-serif text-3xl sm:text-4xl">Nothing in the crate by that name.</p>
-                    <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-ink-soft">
-                        Nothing on the manifest fits the current search and filters.
+        <>
+            <Head title="Goods · Crate & Cargo" />
+            <section aria-label="Storefront" className="relative isolate overflow-hidden bg-navy text-bone">
+                <img
+                    src="/images/hero.webp"
+                    alt="A pine crate packed with a notebook, enamel mug, canvas tote, brass clip, socks and brush"
+                    className="absolute inset-0 h-full w-full object-cover opacity-35 lg:left-auto lg:w-[62%] lg:opacity-100"
+                />
+                <div className="relative mx-auto max-w-7xl px-5 py-10 sm:px-8 sm:py-14 lg:flex lg:min-h-[34rem] lg:flex-col lg:justify-center">
+                    <h1 className="font-display text-5xl leading-[0.86] font-black uppercase sm:text-8xl lg:text-9xl">
+                        Packed
+                        <br />
+                        to last
+                    </h1>
+                    <p className="mt-5 hidden max-w-sm text-lg text-bone/80 sm:block">
+                        Six everyday goods in small runs. Priced plainly, built to be used.
                     </p>
                     <button
                         type="button"
-                        onClick={() => {
-                            setQuery('');
-                            setSort('manifest');
-                            setInStockOnly(false);
-                        }}
-                        className="mt-6 cursor-pointer border-2 border-ink bg-ink px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-paper shadow-hard-sm transition-[translate,box-shadow] hovers:border-oxide hovers:bg-oxide active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                        onClick={scrollToGoods}
+                        className="mt-4 inline-flex min-h-12 items-center self-start bg-sun px-7 font-semibold text-navy transition-colors hovers:bg-bone sm:mt-7"
                     >
-                        Clear search & filters
+                        Shop the crate
                     </button>
-                </section>
-            ) : (
-                <ul className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
-                    {visible.map((product, index) => (
-                        <li
-                            key={product.id}
-                            className="motion-safe:animate-fade-rise"
-                            style={{ animationDelay: `${Math.min(index, 10) * 45}ms` } satisfies CSSProperties}
-                        >
-                            <ProductCard product={product} entryNumber={products.indexOf(product) + 1} />
-                        </li>
-                    ))}
-                </ul>
-            )}
+                </div>
+            </section>
 
-            {products.length > 0 && hasFilters && visible.length > 0 && (
-                <p className="mt-8 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-soft">
-                    Showing {visible.length} of {products.length} — filtered view of the manifest.
+            <section
+                id="goods"
+                aria-labelledby="goods-title"
+                className="mx-auto w-full max-w-7xl scroll-mt-20 px-5 py-8 sm:px-8"
+            >
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                    <h2 id="goods-title" className="font-display text-5xl leading-none font-extrabold uppercase">
+                        The goods
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <label className="w-full sm:w-auto">
+                            <span className="sr-only">Search goods</span>
+                            <input
+                                type="search"
+                                value={filters.query}
+                                placeholder="Search goods"
+                                onChange={(event) => change({ ...filters, query: event.target.value })}
+                                className="min-h-11 w-full border border-navy/45 bg-white px-4 sm:w-64"
+                            />
+                        </label>
+                        <label>
+                            <span className="sr-only">Sort by</span>
+                            <select
+                                value={filters.sort}
+                                onChange={(event) => change({ ...filters, sort: event.target.value as SortKey })}
+                                className="min-h-11 border border-navy/45 bg-white px-4"
+                            >
+                                <option value="featured">Featured</option>
+                                <option value="low">Price: low to high</option>
+                                <option value="high">Price: high to low</option>
+                            </select>
+                        </label>
+                        <label className="flex min-h-11 cursor-pointer items-center gap-2">
+                            <input
+                                type="checkbox"
+                                checked={filters.inStock}
+                                onChange={(event) => change({ ...filters, inStock: event.target.checked })}
+                                className="size-5 accent-[#0c1530]"
+                            />
+                            In stock only
+                        </label>
+                    </div>
+                </div>
+
+                <p role="status" className="mt-3 text-sm text-navy-soft">
+                    {visible.length} of {products.length} shown
                 </p>
-            )}
-        </StoreLayout>
+
+                {visible.length === 0 ? (
+                    <div className="py-20 text-center">
+                        <p className="font-display text-3xl font-bold uppercase">No goods match</p>
+                        <button
+                            type="button"
+                            onClick={() => change(DEFAULTS)}
+                            className="mt-5 min-h-12 bg-navy px-7 font-semibold text-bone"
+                        >
+                            Clear filters
+                        </button>
+                    </div>
+                ) : (
+                    <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-12">
+                        {visible.map((product, index) => (
+                            <ProductCard
+                                key={product.id}
+                                product={product}
+                                index={index}
+                                lead={unfiltered && index < 2}
+                            />
+                        ))}
+                    </ul>
+                )}
+            </section>
+        </>
     );
 }
+
+// Persistent layout: the shell (header, drawer, toasts) stays mounted across
+// page visits, so cart feedback survives navigation.
+Index.layout = (page: ReactNode) => <StoreLayout>{page}</StoreLayout>;

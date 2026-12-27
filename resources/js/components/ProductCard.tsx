@@ -1,65 +1,61 @@
 import { Link } from '@inertiajs/react';
 
+import { craftFor } from '../lib/catalog-craft';
+import { money } from '../lib/money';
+import type { Product } from '../types/store';
 import AddToCartForm from './AddToCartForm';
 import ProductImage from './ProductImage';
 import StockBadge from './StockBadge';
-import { formatMoney } from '../lib/money';
-import type { Product } from '../types/store';
 
 interface ProductCardProps {
     product: Product;
-    /** 1-based position in the manifest, rendered as a padded waybill number. */
-    entryNumber: number;
+    /** 0-based position in the visible list; drives the entry stagger. */
+    index: number;
+    /** Lead tiles render larger with a wider crop. */
+    lead?: boolean;
 }
 
-export default function ProductCard({ product, entryNumber }: ProductCardProps) {
+/**
+ * A colour-field tile: the product's own saturated backdrop, one clear
+ * image link, honest availability and a single add action. Titles are h2 so
+ * the catalog keeps a level heading order.
+ */
+export default function ProductCard({ product, index, lead = false }: ProductCardProps) {
+    const craft = craftFor(product.slug);
     const soldOut = product.stock === 0;
+    const detail = `/products/${product.slug}`;
 
     return (
-        <article className="group flex h-full flex-col border-2 border-ink bg-paper shadow-hard transition-[translate,box-shadow] duration-150 motion-safe:hovers:-translate-x-0.5 motion-safe:hovers:-translate-y-0.5 hovers:shadow-hard-lg">
-            <Link
-                href={`/products/${product.id}`}
-                className="relative block aspect-[4/3] overflow-hidden border-b-2 border-ink bg-kraft focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-oxide"
-            >
-                <ProductImage product={product} />
-                <span className="absolute left-3 top-3 border border-ink bg-paper px-1.5 py-0.5 font-mono text-[10px] tracking-[0.16em]">
-                    {String(entryNumber).padStart(2, '0')}
-                </span>
-                <span className="absolute right-3 top-3">
-                    <StockBadge stock={product.stock} />
-                </span>
+        <li
+            className={`group flex flex-col overflow-hidden motion-safe:animate-fade-rise ${lead ? 'lg:col-span-6' : 'lg:col-span-3'}`}
+            style={{ backgroundColor: craft.color, color: craft.ink, animationDelay: `${Math.min(index, 6) * 70}ms` }}
+        >
+            <Link href={detail} className="relative block">
+                <ProductImage
+                    src={product.image_url}
+                    alt={product.name}
+                    ratio={lead ? 'aspect-[6/5]' : 'aspect-square'}
+                />
+                {soldOut && <StockBadge stock={product.stock} />}
             </Link>
-
-            <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
-                <div className="flex items-baseline justify-between gap-3">
-                    <h3 className="font-serif text-2xl leading-tight">
-                        <Link
-                            href={`/products/${product.id}`}
-                            className="hovers:text-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-                        >
-                            {product.name}
-                        </Link>
-                    </h3>
-                    <p className="shrink-0 font-mono text-sm">{formatMoney(product.price_cents)}</p>
-                </div>
-
-                <p className="line-clamp-2 text-sm leading-relaxed text-ink-soft">{product.description}</p>
-
-                <div className="mt-auto flex items-center gap-3 pt-2">
-                    <AddToCartForm product={product} />
-                    <Link
-                        href={`/products/${product.id}`}
-                        className="font-mono text-[11px] uppercase tracking-[0.14em] underline decoration-ink/40 underline-offset-4 hovers:text-oxide hovers:decoration-oxide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+            <div className="flex flex-1 flex-col justify-between gap-4 p-5">
+                <div>
+                    <h2
+                        className={`font-display leading-none font-extrabold uppercase ${lead ? 'text-4xl' : 'text-3xl'}`}
                     >
-                        Details
-                    </Link>
+                        <Link href={detail}>{product.name}</Link>
+                    </h2>
+                    <p className="mt-2 text-sm">{craft.blurb}</p>
                 </div>
-                {soldOut && (
-                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-soft">
-                        Back soon — the next run is in the works.
-                    </p>
-                )}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="font-display text-3xl font-bold tabular-nums">{money(product.price_cents)}</span>
+                    {soldOut ? (
+                        <StockBadge stock={product.stock} />
+                    ) : (
+                        <AddToCartForm productId={product.id} compact label={`Add ${product.name} to crate`} />
+                    )}
+                </div>
             </div>
-        </article>
+        </li>
     );
 }

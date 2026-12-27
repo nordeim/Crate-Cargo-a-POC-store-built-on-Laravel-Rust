@@ -37,11 +37,8 @@ async fn adding_a_product_creates_a_cart_line(app: Application) -> laravel::Resu
         .await
         .assert_redirect_back();
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 1 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 1 }))
+        .await;
 
     Ok(())
 }
@@ -56,11 +53,8 @@ async fn adding_the_same_product_again_increments_its_quantity(app: Application)
         .await
         .assert_redirect_back();
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 2 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 2 }))
+        .await;
 
     Ok(())
 }
@@ -123,11 +117,8 @@ async fn adding_at_the_stock_ceiling_is_blocked(app: Application) -> laravel::Re
         .component("Store/Cart")
         .flash("error", "You can pack up to 2 of Enamel Camp Mug.");
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 2 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 2 }))
+        .await;
 
     Ok(())
 }
@@ -146,11 +137,8 @@ async fn adding_at_the_hard_cap_of_99_is_blocked_even_with_deep_stock(app: Appli
         .assert_inertia()
         .flash("error", "You can pack up to 99 of Warehouse Mug.");
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 99 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 99 }))
+        .await;
 
     Ok(())
 }
@@ -183,11 +171,8 @@ async fn concurrent_adds_to_one_cart_are_not_lost(app: Application) -> laravel::
     a.assert_redirect_back();
     b.assert_redirect_back();
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 2 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 2 }))
+        .await;
 
     Ok(())
 }
@@ -266,11 +251,8 @@ async fn show_drops_a_line_whose_product_was_deleted(app: Application) -> larave
         .equals("subtotal", 2400)
         .equals("cartCount", 1);
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": kept.id, "quantity": 1 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": kept.id, "quantity": 1 }))
+        .await;
     app.assert_database_missing("cart_items", json!({ "product_id": deleted_id }))
         .await;
 
@@ -310,11 +292,8 @@ async fn updating_a_line_sets_its_quantity(app: Application) -> laravel::Result<
         .await
         .assert_redirect_back();
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 4 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 4 }))
+        .await;
 
     Ok(())
 }
@@ -330,11 +309,8 @@ async fn updating_a_line_accepts_the_stock_ceiling(app: Application) -> laravel:
         .await
         .assert_redirect_back();
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 3 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 3 }))
+        .await;
 
     Ok(())
 }
@@ -358,11 +334,8 @@ async fn updating_rejects_quantities_outside_the_allowed_range(app: Application)
             .await
             .assert_redirect_back_with_errors(&["quantity"]);
 
-        app.assert_database_has(
-            "cart_items",
-            json!({ "product_id": product.id, "quantity": 2 }),
-        )
-        .await;
+        app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 2 }))
+            .await;
     }
 
     Ok(())
@@ -384,11 +357,8 @@ async fn updating_rejects_a_quantity_above_the_live_stock(app: Application) -> l
         .await
         .assert_redirect_back_with_errors(&["quantity"]);
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 1 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 1 }))
+        .await;
 
     Ok(())
 }
@@ -409,11 +379,8 @@ async fn updating_rejects_a_quantity_that_is_not_a_number(app: Application) -> l
         .await
         .assert_redirect_back_with_errors(&["quantity"]);
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": product.id, "quantity": 2 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 2 }))
+        .await;
 
     Ok(())
 }
@@ -460,11 +427,8 @@ async fn removing_a_line_keeps_the_other_lines(app: Application) -> laravel::Res
         .await
         .assert_redirect_back();
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": mug.id, "quantity": 1 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": mug.id, "quantity": 1 }))
+        .await;
     app.assert_database_missing("cart_items", json!({ "product_id": brush.id }))
         .await;
 
@@ -498,11 +462,8 @@ async fn removing_a_line_that_is_not_in_the_cart_is_harmless(app: Application) -
         .await
         .assert_redirect_back();
 
-    app.assert_database_has(
-        "cart_items",
-        json!({ "product_id": mug.id, "quantity": 1 }),
-    )
-    .await;
+    app.assert_database_has("cart_items", json!({ "product_id": mug.id, "quantity": 1 }))
+        .await;
 
     Ok(())
 }

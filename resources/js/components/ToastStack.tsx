@@ -1,208 +1,132 @@
 import { router, usePage } from '@inertiajs/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { takeUndo, type UndoPayload } from '../lib/undo';
-import type { SharedProps } from '../types/store';
+import type { FlashMessages, SharedProps } from '../types/store';
 
-type ToastKind = 'toast' | 'error';
+interface ToastStackProps {
+    onViewCrate: () => void;
+}
 
 interface Toast {
-    id: number;
-    kind: ToastKind;
+    /** Visit identity: two identical messages from two visits both show. */
+    key: string;
     message: string;
-    undo: UndoPayload | null;
+    kind: 'success' | 'error';
 }
 
-const TOAST_MS = 5500;
+/** Plain success toasts auto-dismiss after this long (ms); errors stay. */
+const INFO_MS = 5000;
 
-let nextToastId = 0;
-
-function ToastCard({
-    toast,
-    onDismiss,
-    onUndo,
-}: {
-    toast: Toast;
-    onDismiss: (id: number) => void;
-    onUndo: (toast: Toast) => void;
-}) {
-    const isError = toast.kind === 'error';
-
-    useEffect(() => {
-        if (isError) {
-            return;
-        }
-
-        const timer = window.setTimeout(() => onDismiss(toast.id), TOAST_MS);
-
-        return () => window.clearTimeout(timer);
-    }, [isError, toast.id, onDismiss]);
-
-    return (
-        <article
-            role={isError ? 'alert' : 'status'}
-            className={
-                'pointer-events-auto flex flex-col border-2 shadow-hard-lg motion-safe:animate-toast-in ' +
-                (isError ? 'border-crimson bg-crimson text-paper' : 'border-ink bg-paper text-ink')
-            }
-        >
-            <div className="flex items-start gap-3 px-4 py-3">
-                <span
-                    className={
-                        'shrink-0 border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] ' +
-                        (isError ? 'border-paper/60' : 'border-ink/50 text-ink-soft')
-                    }
-                >
-                    {isError ? 'Attention' : 'Noted'}
-                </span>
-                <p className="flex-1 pt-0.5 text-sm leading-relaxed">{toast.message}</p>
-                {toast.undo !== null && (
-                    <button
-                        type="button"
-                        onClick={() => onUndo(toast)}
-                        className="shrink-0 cursor-pointer border border-ink bg-paper px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink transition-colors hovers:border-oxide hovers:bg-oxide hovers:text-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-                    >
-                        Undo
-                    </button>
-                )}
-                <button
-                    type="button"
-                    onClick={() => onDismiss(toast.id)}
-                    aria-label="Dismiss notification"
-                    className={
-                        'shrink-0 cursor-pointer border px-2 py-1 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide ' +
-                        (isError
-                            ? 'border-paper/60 hovers:bg-paper hovers:text-crimson'
-                            : 'border-ink/50 hovers:border-ink hovers:bg-ink hovers:text-paper')
-                    }
-                >
-                    Dismiss
-                </button>
-            </div>
-            {!isError && (
-                <div aria-hidden="true" className="h-1 origin-left bg-forest motion-safe:animate-toast-progress" />
-            )}
-        </article>
-    );
-}
-
-interface PendingRestore {
-    undo: UndoPayload;
-    stashedAt: number;
-}
-
-const RESTORE_EXPIRY_MS = 30_000;
-
-export default function ToastStack() {
-    const { flash, props } = usePage<SharedProps>();
-    const [toasts, setToasts] = useState<Toast[]>([]);
-    const lastToastRef = useRef<string | null>(null);
-    const lastErrorRef = useRef<string | null>(null);
-    const restoreRef = useRef<PendingRestore | null>(null);
-    const cartCount = typeof props.cartCount === 'number' ? props.cartCount : 0;
-
-    const dismiss = useCallback((id: number) => {
-        setToasts((current) => current.filter((toast) => toast.id !== id));
-    }, []);
-
-    const push = useCallback((kind: ToastKind, message: string, undo: UndoPayload | null) => {
-        setToasts((current) => [...current.slice(-2), { id: nextToastId++, kind, message, undo }]);
-    }, []);
-
-    // Server flash "toast" -> auto-dismissing success toast.
-    useEffect(() => {
-        const message = typeof flash.toast === 'string' ? flash.toast : null;
-        if (message === null) {
-            lastToastRef.current = null;
-            return;
-        }
-
-        if (message !== lastToastRef.current) {
-            lastToastRef.current = message;
-            push('toast', message, null);
-        }
-    }, [flash.toast, push]);
-
-    // Server flash "error" -> persistent error toast (user dismisses).
-    useEffect(() => {
-        const message = typeof flash.error === 'string' ? flash.error : null;
-        if (message === null) {
-            lastErrorRef.current = null;
-            return;
-        }
-
-        if (message !== lastErrorRef.current) {
-            lastErrorRef.current = message;
-            push('error', message, null);
-        }
-    }, [flash.error, push]);
-
-    // Cart removals stash an undo payload right before submitting; the drop
-    // in cartCount hands it to us on the response that follows.
-    useEffect(() => {
-        const undo = takeUndo();
-        if (undo !== null) {
-            push('toast', `${undo.name} removed from your crate.`, undo);
-        }
-    }, [cartCount, push]);
-
-    // A pending undo restore spans two visits: the re-add, then a quantity
-    // update once that add has landed. One persistent listener consumes the
-    // ref after each success and expires stale entries so a much later visit
-    // can never fire a surprise update.
-    useEffect(() => {
-        const stopSuccess = router.on('success', () => {
-            const pending = restoreRef.current;
-            if (pending === null) {
-                return;
-            }
-
-            restoreRef.current = null;
-
-            if (Date.now() - pending.stashedAt <= RESTORE_EXPIRY_MS) {
-                router.post(
-                    `/cart/items/${pending.undo.productId}/update`,
-                    { quantity: pending.undo.quantity },
-                    { preserveScroll: true },
-                );
-            }
-        });
-        const stopError = router.on('error', () => {
-            restoreRef.current = null;
-        });
-
-        return () => {
-            stopSuccess();
-            stopError();
-        };
-    }, []);
-
-    const handleUndo = useCallback(
-        (toast: Toast) => {
-            const undo = toast.undo;
-            if (undo === null) {
-                return;
-            }
-
-            dismiss(toast.id);
-            restoreRef.current = { undo, stashedAt: Date.now() };
-
-            router.post(`/cart/items/${undo.productId}`, {}, { preserveScroll: true });
-        },
-        [dismiss],
-    );
-
-    if (toasts.length === 0) {
-        return null;
+function readFlash(flash: unknown): FlashMessages {
+    if (flash && typeof flash === 'object') {
+        return flash as FlashMessages;
     }
+
+    return {};
+}
+
+/**
+ * The persistent toast host. Each Inertia visit (including the first page
+ * load) contributes at most one toast keyed by its visit id, so an identical
+ * message — "added to your cart" twice — always announces again. Successes
+ * carry a View crate action; errors stay until dismissed.
+ */
+export default function ToastStack({ onViewCrate }: ToastStackProps) {
+    const [initialFlash] = useState(() => readFlash(usePage<SharedProps>().props.flash));
+    const [toasts, setToasts] = useState<Toast[]>([]);
+    const timeouts = useRef(new Map<string, number>());
+    const seenInitial = useRef(false);
+
+    const push = (message: unknown, kind: Toast['kind'], key: string) => {
+        if (typeof message !== 'string' || message === '') return;
+
+        setToasts((current) => [...current, { key, message, kind }]);
+
+        if (kind !== 'success') return;
+
+        const timer = window.setTimeout(() => dismiss(key), INFO_MS);
+        timeouts.current.set(key, timer);
+    };
+
+    const dismiss = (key: string) => {
+        const timer = timeouts.current.get(key);
+
+        if (timer !== undefined) {
+            window.clearTimeout(timer);
+            timeouts.current.delete(key);
+        }
+
+        setToasts((current) => current.filter((toast) => toast.key !== key));
+    };
+
+    // The first page load arrives without a success event; show its flash once.
+    useEffect(() => {
+        if (seenInitial.current) return;
+        seenInitial.current = true;
+
+        if (typeof initialFlash.error === 'string') push(initialFlash.error, 'error', 'initial-error');
+        else if (typeof initialFlash.toast === 'string') push(initialFlash.toast, 'success', 'initial-toast');
+    }, [initialFlash]);
+
+    // Every subsequent visit announces its own flash, even when the message
+    // repeats — each success event gets its own key.
+    useEffect(() => {
+        let visit = 0;
+
+        const remove = router.on('success', (event) => {
+            visit += 1;
+
+            const flash = readFlash(event.detail.page.props.flash);
+            const key = `visit-${visit}-${event.detail.visitId ?? ''}`;
+
+            if (typeof flash.error === 'string') push(flash.error, 'error', key);
+            else if (typeof flash.toast === 'string') push(flash.toast, 'success', key);
+        });
+
+        return remove;
+    }, []);
+
+    useEffect(
+        () => () => {
+            for (const timer of timeouts.current.values()) window.clearTimeout(timer);
+        },
+        [],
+    );
+
+    if (toasts.length === 0) return null;
 
     return (
         <div
             aria-live="polite"
-            className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col gap-3 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:w-96"
+            className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2"
         >
             {toasts.map((toast) => (
-                <ToastCard key={toast.id} toast={toast} onDismiss={dismiss} onUndo={handleUndo} />
+                <div
+                    key={toast.key}
+                    className="pointer-events-auto flex w-fit items-center gap-4 bg-navy px-5 py-2 text-bone motion-safe:animate-toast-in"
+                >
+                    <span>{toast.message}</span>
+                    {toast.kind === 'success' && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                dismiss(toast.key);
+                                onViewCrate();
+                            }}
+                            className="min-h-10 bg-sun px-4 font-semibold text-navy"
+                        >
+                            View crate
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        aria-label={`Dismiss: ${toast.message}`}
+                        onClick={() => dismiss(toast.key)}
+                        className="min-h-10 px-2 text-bone/70 underline underline-offset-4"
+                    >
+                        Dismiss
+                    </button>
+                </div>
             ))}
         </div>
     );
