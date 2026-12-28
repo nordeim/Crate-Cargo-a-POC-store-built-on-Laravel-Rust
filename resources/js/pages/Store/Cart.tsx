@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 
+import CartThumb from '../../components/CartThumb';
 import LineStepper from '../../components/LineStepper';
 import StoreLayout from '../../components/StoreLayout';
 import { money } from '../../lib/money';
@@ -25,10 +26,19 @@ export default function Cart(_props: Props) {
     const cart = (props.cart ?? { count: 0, subtotal: 0, items: [] }) as SharedCart;
     const { items: cartItems, subtotal } = cart;
     const [removed, setRemoved] = useState<Removed | null>(null);
+    const undoRef = useRef<HTMLButtonElement>(null);
 
     const remove = (item: CartItem) => {
         setRemoved({ slug: item.slug, name: item.name, quantity: item.quantity });
-        router.post(`/cart/items/${item.slug}/remove`, {}, { preserveScroll: true, preserveState: true });
+        router.post(
+            `/cart/items/${item.slug}/remove`,
+            {},
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => undoRef.current?.focus(),
+            },
+        );
     };
 
     const restore = () => {
@@ -68,6 +78,7 @@ export default function Cart(_props: Props) {
                             <div className="mt-6 flex items-center justify-between gap-3 bg-navy px-4 py-3 text-bone">
                                 <span>{removed.name} removed.</span>
                                 <button
+                                    ref={undoRef}
                                     type="button"
                                     onClick={restore}
                                     className="min-h-10 bg-bone px-4 font-semibold text-navy"
@@ -80,12 +91,12 @@ export default function Cart(_props: Props) {
                         <ul className="mt-6 divide-y divide-navy/15 border-y border-navy/15">
                             {cartItems.map((item: CartItem) => (
                                 <li key={item.product_id} className="flex gap-4 py-5">
-                                    <Link href={`/products/${item.slug}`} className="shrink-0">
-                                        <img
-                                            src={item.image_url ?? ''}
-                                            alt=""
-                                            className="size-24 bg-bone-deep object-cover"
-                                        />
+                                    <Link
+                                        href={`/products/${item.slug}`}
+                                        aria-label={`View ${item.name}`}
+                                        className="shrink-0"
+                                    >
+                                        <CartThumb src={item.image_url} />
                                     </Link>
                                     <div className="min-w-0 flex-1">
                                         <div className="flex justify-between gap-3">

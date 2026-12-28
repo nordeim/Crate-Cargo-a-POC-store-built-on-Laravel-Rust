@@ -20,6 +20,8 @@ export interface CartItem {
     stock: number;
     quantity: number;
     line_total_cents: number;
+    /** The quantity sits above the live stock (it dropped after the line was filled). */
+    over_stock: boolean;
 }
 
 /** The whole cart shared with every page: header, drawer and checkout read it. */

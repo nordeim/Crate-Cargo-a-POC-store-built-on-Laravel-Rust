@@ -94,6 +94,9 @@ async fn r2_idempotency_key_does_not_cross_sessions(app: Application) -> laravel
 
 /// H1: a cart line above the live stock can always be brought down — a
 /// decrease must never be refused because the target is still above stock.
+/// The fix clamps the decrease to the cap (the audit's prose fix; its literal
+/// test asserted the raw value pass through, which would leave the line
+/// above stock and checkout still blocked — one press must always progress).
 #[laravel::test]
 async fn r3_quantity_can_be_lowered_after_stock_drops(app: Application) -> laravel::Result<()> {
     let mut p = product(10).await?;
@@ -109,7 +112,8 @@ async fn r3_quantity_can_be_lowered_after_stock_drops(app: Application) -> larav
         .await
         .assert_redirect();
 
-    app.assert_database_has("cart_items", json!({"product_id": p.id, "quantity": 9})).await;
+    // Clamped to the cap: 10 → 3 in one press, checkout unblocked.
+    app.assert_database_has("cart_items", json!({"product_id": p.id, "quantity": 3})).await;
 
     Ok(())
 }

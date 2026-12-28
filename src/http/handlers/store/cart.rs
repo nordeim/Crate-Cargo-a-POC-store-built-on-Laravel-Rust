@@ -4,7 +4,7 @@ use laravel::db::{self, col, values};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::validation::{Rule, Rules};
+use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{Cart, CartItem as CartLineModel, Product};
@@ -42,6 +42,10 @@ pub struct CartEntry {
     pub stock: u32,
     pub quantity: u32,
     pub line_total_cents: i64,
+    /// The quantity sits above what can now be packed (stock dropped after
+    /// the line was filled). The UI explains the mismatch instead of
+    /// rejecting every correction the customer tries.
+    pub over_stock: bool,
 }
 
 /// The whole cart as the storefront needs it — the one shape shared with
@@ -193,6 +197,7 @@ pub(crate) async fn resolve(cart_id: u64) -> laravel::Result<ResolvedCart> {
             stock: product.stock,
             quantity: line.quantity,
             line_total_cents,
+            over_stock: line.quantity > product.stock,
         });
     }
 
@@ -322,18 +327,14 @@ pub async fn add(product: Product, session: Session) -> laravel::Result<Redirect
 }
 
 #[laravel::input]
-#[validate(anyone, rules = Self::rules)]
+#[validate(anyone)]
 pub struct UpdateCartItem {
+    // Structural bounds only — the live-stock ceiling is enforced by the
+    // handler, which can tell a *decrease* toward the cap (always accepted,
+    // clamped) from an increase past it (refused with the honest cap).
+    // Validation cannot: it cannot see the line's current quantity.
     #[validate(required, min_value(1), max_value(99))]
     pub quantity: u32,
-}
-
-impl UpdateCartItem {
-    async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
-        let product: Product = request.model("product").await?;
-
-        Ok(rules.field("quantity", [Rule::max_value(product.stock)]))
-    }
 }
 
 #[laravel::input]
@@ -368,25 +369,41 @@ pub async fn restore(
             .first()
             .await?;
 
+        // Stock hit zero between the removal and this undo: there is nothing
+        // to restore. Say so and leave the line gone (or take it out) — a
+        // quantity of 0 can never be written; the CHECK forbids it.
+        if quantity == 0 {
+            if let Some(line) = existing {
+                line.delete().await?;
+            }
+
+            return Ok(());
+        }
+
         match existing {
             Some(mut line) => {
                 update!(line { quantity }).await?;
             }
             None => {
-                if quantity > 0 {
-                    create!(CartLineModel {
-                        cart_id: cart.id,
-                        product_id: product.id,
-                        quantity,
-                    })
-                    .await?;
-                }
+                create!(CartLineModel {
+                    cart_id: cart.id,
+                    product_id: product.id,
+                    quantity,
+                })
+                .await?;
             }
         }
 
         Ok(())
     })
     .await?;
+
+    if quantity == 0 {
+        inertia::flash(
+            "error",
+            format!("Sold out — {} is not available right now.", product.name),
+        )?;
+    }
 
     Ok(Redirect::back())
 }
@@ -397,8 +414,9 @@ pub async fn update(
     Valid(input): Valid<UpdateCartItem>,
 ) -> laravel::Result<Redirect> {
     let cart = current_cart(&session).await?;
+    let cap = max_quantity(product.stock);
 
-    db::transaction(async |_tx| -> laravel::Result<()> {
+    let applied = db::transaction(async |_tx| -> laravel::Result<Option<u32>> {
         lock_cart(cart.id).await?;
 
         let Some(mut line) = CartLineModel::query()
@@ -409,17 +427,35 @@ pub async fn update(
         else {
             inertia::flash("error", "That item is no longer in your cart.")?;
 
-            return Ok(());
+            return Ok(None);
         };
 
+        // A line can end up above what can be packed (stock dropped under
+        // it) and must never get stuck there: a *decrease* that still asks
+        // for more than the cap is clamped to the cap — one press always
+        // makes progress — while an increase past the cap is honestly
+        // refused with the number that can be packed.
+        if input.quantity > cap && input.quantity >= line.quantity {
+            invalid!(quantity => format!("You can pack up to {cap} of {}.", product.name));
+        }
+
+        let target = input.quantity.min(cap);
+
         update!(line {
-            quantity: input.quantity
+            quantity: target
         })
         .await?;
 
-        Ok(())
+        Ok(Some(target))
     })
     .await?;
+
+    if applied.is_some_and(|target| target < input.quantity) {
+        inertia::flash(
+            "toast",
+            format!("Stock changed — set to the {cap} we can pack."),
+        )?;
+    }
 
     Ok(Redirect::back())
 }

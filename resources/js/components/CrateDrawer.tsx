@@ -1,6 +1,7 @@
 import { Link, router } from '@inertiajs/react';
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 
+import CartThumb from './CartThumb';
 import LineStepper from './LineStepper';
 import { money } from '../lib/money';
 import type { CartItem, SharedCart } from '../types/store';
@@ -115,11 +116,7 @@ export default function CrateDrawer({ open, cart, onClose }: CrateDrawerProps) {
                         <ul className="divide-y divide-navy/15">
                             {cart.items.map((item) => (
                                 <li key={item.product_id} className="flex gap-4 py-4">
-                                    <img
-                                        src={item.image_url ?? ''}
-                                        alt=""
-                                        className="size-24 bg-bone-deep object-cover"
-                                    />
+                                    <CartThumb src={item.image_url} />
                                     <div className="min-w-0 flex-1">
                                         <div className="flex justify-between gap-3">
                                             <p className="truncate font-semibold">{item.name}</p>

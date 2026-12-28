@@ -576,3 +576,70 @@ async fn restoring_a_line_that_still_exists_sets_its_quantity(app: Application) 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn updating_clamps_a_decrease_that_sits_above_live_stock(app: Application) -> laravel::Result<()> {
+    let mut product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+    update!(product { stock: 3 }).await?;
+
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 10)]))
+        .await;
+
+    // Stock dropped under a filled line: asking for 9 (still above the cap)
+    // is a decrease, so it must land on the cap — never bounce back rejected.
+    app.post(format!("/cart/items/{}/update", product.slug))
+        .from("/cart")
+        .with_cookies_from(&opened)
+        .form(json!({ "quantity": 9 }))
+        .await
+        .assert_redirect_back();
+
+    app.get("/cart")
+        .with_cookies_from(&opened)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .flash("toast", "Stock changed — set to the 3 we can pack.");
+
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 3 }))
+        .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn restoring_an_existing_line_at_zero_stock_removes_it_with_a_sold_out_flash(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 4).await?;
+    update!(product { stock: 0 }).await?;
+
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 2)]))
+        .await;
+
+    // Undoing a removal of a good that sold out in between: the undo cannot
+    // restore anything, so the stuck line is removed and the flash says why
+    // — never a 500 from a zero-quantity write.
+    app.post(format!("/cart/items/{}/restore", product.slug))
+        .from("/cart")
+        .with_cookies_from(&opened)
+        .form(json!({ "quantity": 2 }))
+        .await
+        .assert_redirect_back();
+
+    app.get("/cart")
+        .with_cookies_from(&opened)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .flash("error", "Sold out — Enamel Camp Mug is not available right now.");
+
+    app.assert_database_missing("cart_items", json!({ "product_id": product.id }))
+        .await;
+
+    Ok(())
+}
