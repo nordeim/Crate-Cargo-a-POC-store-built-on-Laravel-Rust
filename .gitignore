@@ -110,7 +110,8 @@ desktop.ini
 
 # --- Local rootless toolchain (Rust, Laravel CLI, PostgreSQL) ---------------
 /.toolchain/
-mock_redesign_sample/
+mock-concept-design-for-reference/
+mock-concept-design-awesome-for-reference/
 .agents/
 
 # --- Playwright E2E output (traces, screenshots, error contexts) ------------
