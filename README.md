@@ -44,6 +44,8 @@ It intentionally stops before authentication, payments, and admin CRUD. Those ar
 - **Order confirmation** — "Order received" copy with a `CC-NNNN` reference and a snapshot ledger; no fulfilment claims the domain can't honour.
 - **Toast feedback** — keyed by visit identity so identical messages always announce again; successes carry a View-crate action, errors persist until dismissed.
 - **Motion & polish** — staggered card entry, drawer slide, cart badge pop — entrances only, behind `prefers-reduced-motion` and `(hover: hover)` guards.
+- **Accounts** — register, sign in (throttled, remember-me), sign out; a filled guest cart follows the person through login; signed-in checkouts attach to the account and appear in **order history** (`/orders`), readable from any session the owner signs into.
+- **Server-side rendering + SEO** — initial HTML renders on the server (`INERTIA_SSR=true`); products carry canonical slug URLs, Open Graph tags and Product/Offer JSON-LD (price + availability) so search listings and link previews see everything before JavaScript runs.
 - **No API boilerplate** — handlers return `inertia::render("Store/Index", props! { ... })` directly.
 
 ---
@@ -380,11 +382,17 @@ All routes are web routes. They automatically receive sessions, encrypted cookie
 | POST | `/cart/items/{product}/update` | `store::cart::update` | — | Set quantity (1..=min(stock, 99)), redirect back |
 | POST | `/cart/items/{product}/restore` | `store::cart::restore` | — | Undo a removal: recreate/set the line at the given quantity (clamped to live stock) |
 | POST | `/cart/items/{product}/remove` | `store::cart::remove` | — | Remove line, redirect back |
+| GET | `/login` | `auth::show_login` | `auth/Login` | Guest-only sign-in page |
+| POST | `/login` | `auth::login` | — | Throttled sign-in (5/min per email+IP) |
+| GET | `/register` | `auth::show_register` | `auth/Register` | Guest-only account creation |
+| POST | `/register` | `auth::register` | — | Create account, sign straight in |
+| POST | `/logout` | `auth::logout` | — | Sign out everywhere, clear client history |
+| GET | `/orders` | `store::checkout::index` | `Store/Orders` | Signed-in order history |
 | GET | `/checkout` | `store::checkout::create` | `Store/Checkout` | Focused checkout step (summary + form) |
 | POST | `/checkout` | `store::checkout::store` | — | Idempotent, stock-consuming order placement (10/min rate limit) |
 | GET | `/orders/{order}` | `store::checkout::show` | `Store/Order` | Receipt — session-scoped (404 for other sessions) |
 
-Cart mutations use `Redirect::back()` with an Inertia flash toast and run inside a transaction that locks the session's cart row. Checkout validation failures redirect back with field-level errors attached; stock shortages reject with the live stock and refund any partial decrements.
+Product URLs bind by **slug** (`#[model(route_key = "slug")]`), and cart mutation URLs follow the same route key. Cart mutations use `Redirect::back()` with an Inertia flash toast and run inside a transaction that locks the session's cart row. Checkout validation failures redirect back with field-level errors attached; stock shortages reject with the live stock and refund any partial decrements. Signed-in checkouts stamp `orders.user_id`; receipts render for the placing session **or** the owning account.
 
 ---
 
@@ -504,12 +512,13 @@ Run from the repository root with the rootless toolchain exported (see Appendix 
 | Module | Tests | What it covers |
 |---|---|---|
 | `tests/cart.rs` | 28 | Add/update/remove/**restore**, hard 99 cap, sold-out block, database cart, **parallel adds to one session**, stale-line pruning, shared count |
+| `tests/auth.rs` | 12 | Register/login/logout round-trips, duplicate email in any case, throttle message, **guest cart follows login**, ownership stamping, per-user history, guest redirect, owner-in-fresh-session, stranger 404 |
 | `tests/checkout.rs` | 19 | Empty cart, validation errors (incl. NUL bytes), transactional order creation, snapshot items, live pricing, stock consumption, **idempotent retry**, **last-unit oversell**, **session-scoped receipts** |
 | `tests/models.rs` | 9 | Model/factory behaviour, schema conformance, **CHECK-constraint rejections** |
 | `tests/products.rs` | 6 | Catalog ordering, empty state, 404, sold-out, no-image product |
 | `tests/seeders.rs` | 5 | Idempotent seeder, sold-out product, local image paths |
 
-Total: **67 tests**, all passing on `main`.
+Total: **79 tests**, all passing on `main`.
 
 ### Prerequisites
 
@@ -536,13 +545,13 @@ The full journey is verified through the public URL (`https://crate-cargo.jesspe
 
 This is a POC. The following are **known and intentional**:
 
-- **No authentication.** The guest session is the only ownership check — it gates order receipts (a stranger guessing a sequential id gets a 404), but there are no accounts, logins or order history.
+- **Authentication without email flows.** Accounts exist (register/login/logout, order history), but email verification and password resets need a real mail provider — the log mailer would strand reset links in server logs.
 - **No payment provider.** Checkout creates an order record; it does not charge anything, and the checkout says so at the point of decision.
 - **Stock is consumed immediately, not reserved.** Checkout decrements inside its transaction (two buyers cannot both take the last unit), but there is no hold-and-capture workflow for delayed payment.
 - **No admin CRUD.** Products are managed by editing the seeder and re-running it.
-- **No order history or email receipts.** The confirmation page is the only post-checkout view, scoped to the placing session.
+- **No email receipts.** Signed-in users have order history; guests keep only their confirmation view.
 - **Beta API surface.** Laravel Rust is in beta, and releases before 1.0 may include breaking changes to APIs and configuration. The `#[laravel::input]` macro shape and route-model-binding signatures are the most likely points of drift.
-- **Automated tests exist.** A `#[laravel::test]` feature suite covers cart, checkout, models, products, and seeders — **67 tests** across `tests/cart.rs`, `tests/checkout.rs`, `tests/models.rs`, `tests/products.rs`, `tests/seeders.rs`, including concurrency (parallel adds, last-unit oversell), idempotency, restore, privacy and database-constraint regressions.
+- **Automated tests exist.** A `#[laravel::test]` feature suite covers auth, cart, checkout, models, products, and seeders — **79 tests** across `tests/`, including concurrency (parallel adds, last-unit oversell), idempotency, restore, privacy and database-constraint regressions — plus a **24-spec Playwright suite** (`e2e/`) running in CI against production assets, covering the full store and auth journeys, the browser-race regressions from the audits, an axe accessibility smoke, and raw-HTML SSR gates.
 
 ## Troubleshooting
 
@@ -563,15 +572,16 @@ This is a POC. The following are **known and intentional**:
 
 ## Roadmap
 
-- [ ] Authentication — registration, login, logout, password reset (receipts are session-scoped until then)
+- [x] Authentication — registration, login (throttled, remember-me), logout; receipts are session-or-owner scoped
 - [x] Stock decrement inside a checkout transaction (immediate consumption, not reservation)
+- [ ] Password reset + email verification (need a real mail provider — the log mailer makes reset links useless)
 - [ ] Admin product CRUD
 - [ ] Payment provider integration
-- [ ] Order history for signed-in customers
+- [x] Order history for signed-in customers
 - [ ] Email receipt via Laravel Rust notifications
-- [x] Feature tests with `#[laravel::test]` (64 and growing)
-- [ ] SSR build and SEO metadata using `laravel::head`
-- [x] CI workflow running `cargo check`, `cargo test`, and `npm run check`
+- [x] Feature tests with `#[laravel::test]` (79 and growing)
+- [x] SSR build and SEO metadata using `laravel::head`
+- [x] CI workflow running `cargo check`, `cargo test`, `npm run check`, **and a Playwright e2e job against production assets**
 
 ## Project Status
 

@@ -71,7 +71,7 @@ The app runs in `crate-cargo-app-ssh` (image `nordeim/laravel-rust-vite-demo-app
 - **`src/app.rs` must keep `trust_proxies(["*"])`.** Without it the backend ignores cloudflared's `X-Forwarded-Proto`/`X-Forwarded-Host`, `Redirect::back()` resolves to `http://localhost`, and browsers block it as mixed content — every cart/checkout POST through the tunnel fails client-side with "Network error".
 - **The backend caches the Vite manifest in memory** — after `npm run build`, restart services (`./start_application_services.sh`) or the old assets keep being served.
 
-**Post-restart sanity order:** backend `200` → served asset hash equals `public/build/assets/` on disk → external URL `200` → tunnel CSRF POST returns `302` with `Location: https://crate-cargo.jesspete.shop/...` → browser smoke (add-to-cart shows toast + badge pop; no console/page errors). Full runbook with commands: README → "Container recovery and post-restart sanity checks".
+**Post-restart sanity order:** backend `200` → served asset hash equals `public/build/assets/` on disk → SSR server up (`curl -sf http://127.0.0.1:13714/404`) and `/` contains `data-server-rendered` → external URL `200` → tunnel CSRF POST returns `302` with `Location: https://crate-cargo.jesspete.shop/...` → browser smoke (add-to-cart shows toast + badge pop; no console/page errors). The SSR server starts BEFORE the backend (the backend probes it once at startup). Full runbook with commands: README → "Container recovery and post-restart sanity checks".
 
 ---
 
@@ -97,6 +97,8 @@ The app runs in `crate-cargo-app-ssh` (image `nordeim/laravel-rust-vite-demo-app
 - Factories live **beside models** (`#[factory(Product)]` in `src/models/product.rs`), re-exported from `src/models/mod.rs`. No `database/factories/` directory.
 - IDs are `u64`; money is `big_integer` + `i64`; stock/quantity is `integer` + `u32`. Never `f64` for money.
 - `#[default]` on a field lets `create!` omit a DB-defaulted column (e.g. `Order.status` defaults to `"pending"`).
+- Route-model binding resolves by the model's **route key** — `#[model(route_key = "slug")]` on `Product` makes every `{product}` URL slug-based, including the cart mutation endpoints. Callers must pass slugs; tests construct URLs and Referers with `product.slug`.
+- SEO pages set server-side head metadata with `head::merge(Head::new().title(..).description(..)...)` + `schema` for JSON-LD; the server owns titles on those pages — do NOT add a client `<Head title>` there (it overwrites the server title after hydration while crawlers keep seeing the server's).
 - Filtering uses typed columns (`Product::query().filter(Product::stock.eq(..))`), not string column names. Batch reads with `.is_in(vec_of_u64)` — typed columns want values of the column's own type (`u64` for ids), not `i64`.
 - Serialise mutations: `Model::query().filter(...).lock_for_update()` inside `db::transaction` takes row locks; `.decrement(col, n)` returns affected rows (a conditional `.filter(stock.ge(qty)).decrement(...)` returning 0 means contention — handle it).
 - `db::is_unique_violation(&error)` detects unique-index collisions (idempotency retries, create-or-fetch races). Treat a violation as "someone else created it" and re-query.
@@ -111,6 +113,8 @@ The app runs in `crate-cargo-app-ssh` (image `nordeim/laravel-rust-vite-demo-app
 ## Frontend (React 19 + TypeScript + Tailwind v4 + Inertia)
 
 - **Persistent layout**: every page assigns `Page.layout = (page) => <StoreLayout>{page}</StoreLayout>` so the shell (header, crate drawer, toast host) stays mounted across navigation — feedback and undo must survive page changes.
+- **SSR is on** (`INERTIA_SSR=true`): components must be Node-safe — never touch `window`/`document` during render; read the URL after mount (see `Index.tsx`); `crypto.randomUUID()` is fine. The SSR bundle (`npm run build:ssr` → `bootstrap/ssr/app.js`) runs beside the backend; the backend falls back to client rendering if it dies. After a **backend** restart, the SSR server must already be up (the backend probes once at startup).
+- **Cart endpoints are slug-based** (`/cart/items/{slug}/…`): frontend mutations use `item.slug`/`product.slug`, never ids.
 - Use Inertia's `<Link>` for internal navigation, never raw `<a href>`.
 - Use `<Form>`/`useForm` for submissions (`router.post` is fine for imperative mutations inside components, e.g. steppers).
 - Type every page's props explicitly to match Rust `props! { ... }`; shared types in `resources/js/types/store.ts`. The whole resolved cart arrives as the shared `cart` prop (`{ count, subtotal, items }`) — read it, never refetch it.
@@ -137,6 +141,7 @@ The app runs in `crate-cargo-app-ssh` (image `nordeim/laravel-rust-vite-demo-app
 - Inertia **error pages** receive `props.error = { status, message }` — not a `status` prop. They render outside the persistent layout and must bring their own chrome.
 - Fake subsystems with a named binding: `let queue = queue::fake();` (not `let _ =`).
 - Tests assert behaviour (response, redirect, DB state, Inertia page/props), not framework internals.
+- **Browser regressions live in `e2e/` (Playwright)**: run against the container with `PLAYWRIGHT_BASE_URL=http://127.0.0.1:8008 npx playwright test`. CI runs the suite against a fresh DB + release binary. `e2e/ssr.spec.ts` asserts raw HTML with JavaScript disabled — if it fails, SSR fell back to client rendering. Toast lookups use `#toasts` (Playwright's ARIA engine doesn't map our aria-live div to role=status); axe scans wait 1.5s for the staggered entry animations (partial-opacity frames read as failing contrast).
 
 ---
 
