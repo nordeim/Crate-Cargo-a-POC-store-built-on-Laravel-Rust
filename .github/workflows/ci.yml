@@ -168,3 +168,31 @@ jobs:
                   name: playwright-traces
                   path: test-results/
                   retention-days: 7
+
+    # Dependency advisories: Rust crates (cargo audit) and npm (audit). These
+    # are informational gates for the POC — they surface advisories on every
+    # push without blocking unrelated work, and the log clearly names each
+    # finding. Promote to blocking once the store takes real money.
+    audit:
+        name: Dependency advisories
+        runs-on: ubuntu-latest
+        continue-on-error: true
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: dtolnay/rust-toolchain@stable
+              id: rust
+
+            - name: Install cargo-audit
+              run: cargo install cargo-audit --locked
+
+            - name: Audit Rust dependencies (OSV advisories)
+              run: cargo audit
+
+            - name: Set up Node
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+
+            - name: Audit npm dependencies
+              run: npm audit --audit-level=high || echo "npm advisories found — see the log above"

@@ -61,6 +61,10 @@ pub async fn login(session: Session, auth: Auth<User>, Valid(form): Valid<Login>
 
     cart::rekey_cart(&session, &old_session).await?;
 
+    if let Some(user) = auth.user().await? {
+        cart::claim_cart(&session, user.id).await?;
+    }
+
     // Back to the page the guest was trying to reach (stored when
     // Authenticate bounced them); new arrivals land on the catalog.
     Ok(Redirect::intended(products::index, ()))
@@ -84,6 +88,7 @@ pub async fn register(session: Session, auth: Auth<User>, Valid(form): Valid<Sig
 
     auth.login(&user).await?;
     cart::rekey_cart(&session, &old_session).await?;
+    cart::claim_cart(&session, user.id).await?;
 
     Ok(Redirect::to("/"))
 }

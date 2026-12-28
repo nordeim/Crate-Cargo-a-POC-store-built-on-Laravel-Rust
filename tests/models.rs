@@ -223,3 +223,67 @@ async fn database_rejects_values_that_violate_domain_constraints(app: Applicatio
 
     Ok(())
 }
+
+#[laravel::test]
+async fn pruning_removes_only_carts_idle_past_the_retention(app: Application) -> laravel::Result<()> {
+    use app::http::handlers::store::cart;
+    use app::models::Cart;
+    use laravel::time::{Dates, ToSpan};
+
+    // A cart that has been idle for far too long.
+    let stale = create!(Cart {
+        session_id: "stale-session",
+        last_activity_at: laravel::now().timestamp(),
+    })
+    .await?;
+
+    // Age it past the retention window, then create the fresh one whose
+    // activity stamp is recent.
+    app.travel(60_i64.days());
+
+    let fresh = create!(Cart {
+        session_id: "fresh-session",
+        last_activity_at: laravel::now().timestamp(),
+    })
+    .await?;
+
+    let cutoff = laravel::now().minus(30_i64.days()).timestamp();
+    let removed = cart::prune_stale(cutoff, 500).await?;
+
+    assert_eq!(removed, 1, "only the idle cart is pruned");
+    assert!(Cart::find(fresh.id).await?.is_some(), "the fresh cart survives");
+    assert!(Cart::find(stale.id).await?.is_none(), "the idle cart is gone");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn pruning_is_bounded_by_the_batch_limit(app: Application) -> laravel::Result<()> {
+    use app::http::handlers::store::cart;
+    use app::models::Cart;
+    use laravel::time::{Dates, ToSpan};
+
+    let mut stale_ids = Vec::new();
+    for i in 0..5 {
+        let cart = create!(Cart {
+            session_id: format!("stale-{i}"),
+            last_activity_at: laravel::now().timestamp(),
+        })
+        .await?;
+        stale_ids.push(cart.id);
+    }
+
+    app.travel(60_i64.days());
+
+    let cutoff = laravel::now().minus(30_i64.days()).timestamp();
+    let removed = cart::prune_stale(cutoff, 2).await?;
+
+    assert_eq!(removed, 2, "the sweep removes at most `limit` carts");
+    assert_eq!(
+        Cart::query().filter(Cart::session_id.like("stale-%")).count().await?,
+        3,
+        "the rest wait for the next run"
+    );
+
+    Ok(())
+}

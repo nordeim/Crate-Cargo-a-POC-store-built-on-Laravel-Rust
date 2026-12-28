@@ -1,10 +1,13 @@
-@import 'tailwindcss';
+/* Scan ONLY the frontend: a bare `@import 'tailwindcss'` scans the whole
+ * repository (skills/, docs/, e2e/, audit references) and generated 132 kB
+ * of CSS for classes nothing renders — six times the render-blocking
+ * payload. source(none) + explicit sources keeps the class set honest. */
+@import 'tailwindcss' source(none);
 
 @source '../js';
 
-@source not '../../src';
-@source not '../../storage';
-@source not '../../target';
+/* app.html carries one class (antialiased) — keep the served shell covered. */
+@source '../views';
 
 /*
  * Self-hosted fonts (SIL OFL) — no runtime external font requests.

@@ -4,6 +4,7 @@ use laravel::db::{self, col, values};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +77,7 @@ pub(crate) async fn current_cart(session: &Session) -> laravel::Result<Cart> {
         Some(cart) => cart,
         None => match create!(Cart {
             session_id: session_id.clone(),
+            last_activity_at: laravel::now().timestamp(),
         })
         .await
         {
@@ -255,14 +257,57 @@ pub(crate) async fn rekey_cart(session: &Session, old_session_id: &str) -> larav
 }
 
 /// Lock the cart's anchor row inside a transaction, serialising every
-/// mutation for this session (add, update, remove and checkout).
+/// mutation for this session (add, update, remove and checkout). The lock
+/// is also the one place every mutation passes through, so it owns the
+/// activity timestamp the prune job reads.
 pub(crate) async fn lock_cart(cart_id: u64) -> laravel::Result<Cart> {
-    Cart::query()
+    let mut cart = Cart::query()
         .filter(Cart::id.eq(cart_id))
         .lock_for_update()
         .first()
         .await?
-        .or_abort(404)
+        .or_abort(404)?;
+
+    update!(cart {
+        last_activity_at: laravel::now()
+    })
+    .await?;
+
+    Ok(cart)
+}
+
+/// Stamp the session's cart as owned by the account that just signed in.
+/// The first step toward cross-device carts; merge-on-login is deliberately
+/// out of POC scope.
+pub(crate) async fn claim_cart(session: &Session, user_id: u64) -> laravel::Result<()> {
+    db::table("carts")
+        .filter(col("session_id").eq(session.id()))
+        .update(values! { user_id: user_id })
+        .await?;
+
+    Ok(())
+}
+
+/// Delete carts idle longer than the cutoff, cascading their lines. Returns
+/// the number of carts removed. Bounded by the `limit` so one run can never
+/// lock the table for an unbounded sweep.
+pub async fn prune_stale(older_than: Timestamp, limit: u32) -> laravel::Result<u64> {
+    let stale: Vec<Cart> = Cart::query()
+        .filter(Cart::last_activity_at.lt(older_than))
+        .order_by(Cart::id)
+        .limit(u64::from(limit))
+        .get()
+        .await?;
+
+    let mut removed = 0;
+
+    for cart in stale {
+        // cart_items cascade on delete; the lines go with the anchor.
+        cart.delete().await?;
+        removed += 1;
+    }
+
+    Ok(removed)
 }
 
 /// The full crate view. The cart itself arrives through the shared prop
