@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use laravel::db::{self, col, values};
+use laravel::head::{self, Head, Robots};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -315,6 +316,12 @@ pub async fn prune_stale(older_than: Timestamp, limit: u32) -> laravel::Result<u
 pub async fn show(session: Session) -> laravel::Result<Page> {
     // Touch the cart so a legacy session cart is imported before rendering.
     current_cart(&session).await?;
+
+    head::merge(
+        Head::new()
+            .title("Your crate")
+            .robots([Robots::NoIndex, Robots::Follow]),
+    );
 
     Ok(inertia::render("Store/Cart", props! {}))
 }

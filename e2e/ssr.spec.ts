@@ -67,3 +67,49 @@ test('error pages carry noindex and an honest 404 title', async ({ request }) =>
     expect(html).toContain('name="robots"');
     expect(html).toMatch(/content="noindex/);
 });
+
+test('a deep-linked filter renders the filtered view in the SSR HTML', async ({ request }) => {
+    // The server parses ?q= into the page props, so the first byte of HTML
+    // already shows the filtered catalog — no full-catalog flash before
+    // hydration (audit F-13).
+    const response = await request.get('/?q=mug');
+    expect(response.status()).toBe(200);
+
+    const html = await response.text();
+
+    expect(html).toContain('data-server-rendered');
+    // Render-only strings (the add buttons' labels): the mug's tile renders,
+    // the notebook's does not. The Inertia JSON payload legitimately carries
+    // every product name — it is the RENDERED view that must be filtered.
+    expect(html).toContain('Add Enamel Camp Mug to crate');
+    expect(html).not.toContain('Add Field Notes No. 1 to crate');
+});
+
+test('every page sends the security headers', async ({ request }) => {
+    const response = await request.get('/');
+    const headers = response.headers();
+
+    expect(headers['content-security-policy']).toContain("default-src 'self'");
+    expect(headers['strict-transport-security']).toContain('max-age=31536000');
+    expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+});
+
+test('the sitemap lists the catalog and every product as XML', async ({ request }) => {
+    const response = await request.get('/sitemap.xml');
+
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toContain('application/xml');
+
+    const xml = await response.text();
+    expect(xml).toContain('<urlset');
+    expect(xml).toContain('/products/enamel-camp-mug');
+});
+
+test('private pages stay out of the search index', async ({ request }) => {
+    for (const path of ['/login', '/register', '/cart', '/checkout']) {
+        const response = await request.get(path);
+        const html = await response.text();
+
+        expect(html, `${path} should noindex`).toMatch(/content="noindex/);
+    }
+});

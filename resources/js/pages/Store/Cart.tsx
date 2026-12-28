@@ -1,4 +1,4 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { type ReactNode, useRef, useState } from 'react';
 
 import CartThumb from '../../components/CartThumb';
@@ -54,7 +54,6 @@ export default function Cart(_props: Props) {
 
     return (
         <>
-            <Head title="Your crate · Crate & Cargo" />
             <div className="mx-auto w-full max-w-5xl px-5 py-10 sm:px-8">
                 <h1 className="font-display text-6xl leading-none font-black uppercase">Your crate</h1>
 

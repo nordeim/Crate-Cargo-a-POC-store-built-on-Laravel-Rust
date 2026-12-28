@@ -1,4 +1,4 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import { type FormEvent, type ReactNode } from 'react';
 
 import StoreLayout from '../../components/StoreLayout';
@@ -29,7 +29,6 @@ export default function Login() {
 
     return (
         <>
-            <Head title="Sign in · Crate & Cargo" />
             <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-16">
                 <h1 className="font-display text-6xl leading-none font-black uppercase">Welcome back</h1>
                 <p className="mt-3 text-navy-soft">Demo store — accounts are local to this demo.</p>

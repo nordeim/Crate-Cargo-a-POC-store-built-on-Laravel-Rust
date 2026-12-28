@@ -1,5 +1,5 @@
-import { Head, Link, usePage, useForm } from '@inertiajs/react';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { Link, usePage, useForm } from '@inertiajs/react';
+import { type FormEvent, type ReactNode } from 'react';
 
 import StoreLayout from '../../components/StoreLayout';
 import { money } from '../../lib/money';
@@ -18,7 +18,7 @@ export default function Checkout(_props: Props) {
     const cart = (props.cart ?? { count: 0, subtotal: 0, items: [] }) as SharedCart;
     const { items: cartItems, subtotal } = cart;
     const user = (props.user ?? null) as User | null;
-    const [key] = useState(() => crypto.randomUUID());
+    const key = typeof props.checkout_key === 'string' ? props.checkout_key : '';
 
     // Signed-in checkouts are prefilled from the account; the order will be
     // saved to it, and the note below says so.
@@ -56,7 +56,6 @@ export default function Checkout(_props: Props) {
     if (cartItems.length === 0) {
         return (
             <>
-                <Head title="Check out · Crate & Cargo" />
                 <div className="mx-auto w-full max-w-5xl px-5 py-24 text-center">
                     <h1 className="font-display text-5xl font-extrabold uppercase">Your crate is empty</h1>
                     <Link
@@ -72,7 +71,6 @@ export default function Checkout(_props: Props) {
 
     return (
         <>
-            <Head title="Check out · Crate & Cargo" />
             <div className="mx-auto grid w-full max-w-5xl gap-10 px-5 py-10 sm:px-8 lg:grid-cols-[1fr_22rem]">
                 <form noValidate onSubmit={submit} className="flex flex-col gap-5">
                     <h1 className="font-display text-6xl leading-none font-black uppercase">Check out</h1>

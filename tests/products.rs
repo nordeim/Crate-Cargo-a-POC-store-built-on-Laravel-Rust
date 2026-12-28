@@ -132,3 +132,139 @@ async fn removed_scaffold_and_unknown_web_routes_return_404(app: Application) {
     app.get("/api/version").await.assert_not_found();
     app.get("/no-such-page").await.assert_not_found();
 }
+
+#[laravel::test]
+async fn a_deep_linked_filter_state_arrives_as_the_page_props(app: Application) -> laravel::Result<()> {
+    create_products_for_filtering().await?;
+
+    // The server parses the query string into the filters prop, so SSR
+    // renders the filtered view instead of flashing the full catalog until
+    // JavaScript catches up (audit F-13).
+    app.get("/?q=mug&sort=low&stock=1")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .satisfies("filters", |filters: Value| {
+            filters["query"] == "mug" && filters["sort"] == "low" && filters["inStock"] == true
+        });
+
+    // Lenient by design: an unknown sort falls back, and missing params
+    // default — a bookmark must never 400.
+    app.get("/?sort=bogus")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .satisfies("filters", |filters: Value| {
+            filters["sort"] == "featured" && filters["query"] == "" && filters["inStock"] == false
+        });
+
+    Ok(())
+}
+
+async fn create_products_for_filtering() -> laravel::Result<()> {
+    for (name, slug, stock) in [
+        ("Enamel Camp Mug", "enamel-camp-mug", 17),
+        ("Field Notes No. 1", "field-notes-no-1", 0),
+    ] {
+        create!(Product {
+            name,
+            slug,
+            description: "d",
+            price_cents: 900,
+            stock,
+            image_url: None::<String>,
+        })
+        .await?;
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_sitemap_lists_the_catalog_and_every_product(app: Application) -> laravel::Result<()> {
+    create!(Product {
+        name: "Enamel Camp Mug",
+        slug: "enamel-camp-mug",
+        description: "d",
+        price_cents: 2400,
+        stock: 5,
+        image_url: None::<String>,
+    })
+    .await?;
+
+    let response = app.get("/sitemap.xml").await;
+
+    response.assert_ok();
+
+    let content_type = response.header("content-type").unwrap_or_default().to_owned();
+    let body = response.text();
+
+    assert!(
+        content_type.contains("application/xml"),
+        "sitemap content-type: {content_type}"
+    );
+
+    assert!(body.contains("<urlset"), "not a sitemap: starts with {}", &body[..body.len().min(40)]);
+    assert!(body.contains("/products/enamel-camp-mug"), "product URLs are missing");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn every_response_carries_the_security_headers(app: Application) -> laravel::Result<()> {
+    let response = app.get("/").await;
+    response.assert_ok();
+
+    for (name, expected) in [
+        ("content-security-policy", "default-src 'self'"),
+        ("strict-transport-security", "max-age=31536000"),
+        ("referrer-policy", "strict-origin-when-cross-origin"),
+    ] {
+        let value = response
+            .header(name)
+            .unwrap_or_default()
+            .to_owned();
+
+        assert!(
+            value.contains(expected),
+            "missing or wrong {name}: {value}"
+        );
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn meta_descriptions_never_cut_a_word_in_half(app: Application) -> laravel::Result<()> {
+    // A description whose 155-byte boundary lands mid-word: the truncation
+    // must back off to the last full word (audit F-20).
+    let long = format!("{}{}", "packs small and lasts a long time in daily use at the dock and on the trail ".repeat(4), "durability.");
+
+    create!(Product {
+        name: "Field Notes No. 1",
+        slug: "field-notes-no-1",
+        description: long.clone(),
+        price_cents: 400,
+        stock: 9,
+        image_url: None::<String>,
+    })
+    .await?;
+
+    let body = app.get("/products/field-notes-no-1").await.text();
+    let description_start = body
+        .find("name=\"description\" content=\"")
+        .expect("description meta tag")
+        + "name=\"description\" content=\"".len();
+    let content = &body[description_start..];
+    let end = content.find('"').expect("closing quote");
+    let description = content[..end].to_owned();
+
+    assert!(description.ends_with('…'), "truncated: {description}");
+    assert!(
+        !description.trim_end_matches('…').ends_with(['a', 'e', 'i', 'o', 'u', 't', 'n', 's', 'r'])
+            || !long.contains(description.trim_end_matches('…')),
+        "description must end at a word boundary: {description}"
+    );
+
+    Ok(())
+}

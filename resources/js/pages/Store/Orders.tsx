@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { type ReactNode } from 'react';
 
 import StoreLayout from '../../components/StoreLayout';
@@ -19,7 +19,6 @@ export default function Orders(_props: Props) {
 
     return (
         <>
-            <Head title="Your orders · Crate & Cargo" />
             <div className="mx-auto w-full max-w-3xl px-5 py-10 sm:px-8">
                 <h1 className="font-display text-6xl leading-none font-black uppercase">Your orders</h1>
                 <p className="mt-3 text-navy-soft">

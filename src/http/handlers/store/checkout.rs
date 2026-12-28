@@ -2,7 +2,9 @@ use std::collections::HashMap;
 
 use laravel::auth::{Auth, Authenticated};
 use laravel::db::{self, col};
+use laravel::head::{self, Head, Robots};
 use laravel::inertia::{self, Page, props};
+use laravel::str;
 use laravel::model::create;
 use laravel::prelude::*;
 
@@ -107,12 +109,25 @@ fn build_snapshots(lines: &[CartItem], products: &HashMap<u64, Product>) -> Resu
 
 /// The focused checkout step: the resolved crate arrives through the shared
 /// prop (one resolve per request, one shape everywhere); the page adds
-/// nothing of its own.
+/// nothing of its own. The idempotency key is issued HERE, server-side —
+/// `crypto.randomUUID()` needs a secure context and blanks the page on
+/// plain-HTTP LAN deployments (audit M7). The page posts it back verbatim.
 pub async fn create(session: Session) -> laravel::Result<Page> {
     // Touch the cart so a legacy session cart is imported before rendering.
     current_cart(&session).await?;
 
-    Ok(inertia::render("Store/Checkout", props! {}))
+    head::merge(
+        Head::new()
+            .title("Check out")
+            .robots([Robots::NoIndex, Robots::Follow]),
+    );
+
+    let checkout_key = str::uuid().to_string();
+
+    Ok(inertia::render(
+        "Store/Checkout",
+        props! { checkout_key },
+    ))
 }
 
 pub async fn store(
@@ -289,6 +304,12 @@ pub async fn show(order: Order, session: Session, auth: Auth<User>) -> laravel::
         .get()
         .await?;
 
+    head::merge(
+        Head::new()
+            .title("Order received")
+            .robots([Robots::NoIndex, Robots::Follow]),
+    );
+
     Ok(inertia::render(
         "Store/Order",
         props! {
@@ -344,6 +365,12 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             }
         })
         .collect();
+
+    head::merge(
+        Head::new()
+            .title("Your orders")
+            .robots([Robots::NoIndex, Robots::Follow]),
+    );
 
     Ok(inertia::render(
         "Store/Orders",

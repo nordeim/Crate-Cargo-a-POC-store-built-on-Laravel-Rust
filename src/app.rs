@@ -2,7 +2,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::head::{Head, OgType, Robots, TwitterCard};
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::HandleInertiaRequests;
+use crate::http::middleware::{HandleInertiaRequests, add_security_headers};
 use crate::models::User;
 use crate::routes;
 
@@ -79,6 +79,9 @@ pub fn configure() -> ApplicationBuilder {
                     "localhost".to_owned(),
                     "[::1]".to_owned(),
                 ])
+                // CSP, HSTS and Referrer-Policy on every response — pages,
+                // errors and static files alike (audit L3).
+                .append(add_security_headers)
                 .web(|web| {
                     web.append(inertia::middleware(HandleInertiaRequests));
                 });

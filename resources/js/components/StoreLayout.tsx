@@ -32,7 +32,6 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
         router.post('/logout', {}, { preserveScroll: false });
     };
 
-    const isCartPage = url === '/cart' || url === '/checkout';
     const openDrawer = () => setDrawerOpen(true);
 
     return (
@@ -106,7 +105,9 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
                 <p>A demo store — no payments are processed and no goods are shipped. Built on Laravel for Rust.</p>
             </footer>
 
-            {!isCartPage && <CrateDrawer open={drawerOpen} cart={cart} onClose={() => setDrawerOpen(false)} />}
+            {/* The drawer mounts on every page: the header's Crate button
+                opens it everywhere, and no page leaves it half-armed. */}
+            <CrateDrawer open={drawerOpen} cart={cart} onClose={() => setDrawerOpen(false)} />
 
             <ToastStack onViewCrate={openDrawer} />
         </div>

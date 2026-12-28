@@ -1,5 +1,6 @@
 use laravel::auth::Auth;
 use laravel::hash::Password;
+use laravel::head::{self, Head, Robots};
 use laravel::inertia::{self, Inertia, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
@@ -42,9 +43,16 @@ pub struct SignUp {
 }
 
 /// The login page. `#[laravel::auth::page(login)]` is how `Authenticate`
-/// knows where to send guests.
+/// knows where to send guests. Private pages carry route-specific titles
+/// and stay out of search indexes (audit F-14).
 #[laravel::auth::page(login)]
 pub async fn show_login() -> Page {
+    head::merge(
+        Head::new()
+            .title("Sign in")
+            .robots([Robots::NoIndex, Robots::Follow]),
+    );
+
     inertia::render("auth/Login", props! {})
 }
 
@@ -71,6 +79,12 @@ pub async fn login(session: Session, auth: Auth<User>, Valid(form): Valid<Login>
 }
 
 pub async fn show_register() -> Page {
+    head::merge(
+        Head::new()
+            .title("Create an account")
+            .robots([Robots::NoIndex, Robots::Follow]),
+    );
+
     inertia::render("auth/Register", props! {})
 }
 

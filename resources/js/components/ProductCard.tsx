@@ -5,7 +5,6 @@ import { money } from '../lib/money';
 import type { Product } from '../types/store';
 import AddToCartForm from './AddToCartForm';
 import ProductImage from './ProductImage';
-import StockBadge from './StockBadge';
 
 interface ProductCardProps {
     product: Product;
@@ -36,7 +35,6 @@ export default function ProductCard({ product, index, lead = false }: ProductCar
                     alt={product.name}
                     ratio={lead ? 'aspect-[6/5]' : 'aspect-square'}
                 />
-                {soldOut && <StockBadge stock={product.stock} />}
             </Link>
             <div className="flex flex-1 flex-col justify-between gap-4 p-5">
                 <div>
@@ -47,14 +45,19 @@ export default function ProductCard({ product, index, lead = false }: ProductCar
                     </h2>
                     <p className="mt-2 text-sm">{craft.blurb}</p>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="font-display text-3xl font-bold tabular-nums">{money(product.price_cents)}</span>
-                    {soldOut ? (
-                        <StockBadge stock={product.stock} />
-                    ) : (
+                {soldOut ? (
+                    // One label, in flow (the old absolute badge escaped its
+                    // box under reduced motion and read twice to screen
+                    // readers — audit L1).
+                    <p className="font-semibold uppercase">Sold out</p>
+                ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span className="font-display text-3xl font-bold tabular-nums">
+                            {money(product.price_cents)}
+                        </span>
                         <AddToCartForm slug={product.slug} compact label={`Add ${product.name} to crate`} />
-                    )}
-                </div>
+                    </div>
+                )}
             </div>
         </li>
     );

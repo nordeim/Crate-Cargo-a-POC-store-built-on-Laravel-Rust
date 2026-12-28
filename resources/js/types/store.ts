@@ -66,7 +66,18 @@ export interface SharedProps {
     name: string;
     user?: User | null;
     cart?: SharedCart;
+    /** Server-issued checkout retry key (checkout page only). */
+    checkout_key?: string;
+    /** Initial catalog filters parsed from the URL (catalog page only). */
+    filters?: CatalogFilters;
     [key: string]: unknown;
+}
+
+/** The catalog URL's filter state, as parsed server-side for SSR. */
+export interface CatalogFilters {
+    query: string;
+    sort: 'featured' | 'low' | 'high';
+    inStock: boolean;
 }
 
 /** The highest quantity any line may hold. Mirrors the backend cap. */

@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { type ReactNode } from 'react';
 
 import StoreLayout from '../../components/StoreLayout';
@@ -20,7 +20,6 @@ export default function Order({ order, items }: Props) {
 
     return (
         <>
-            <Head title="Order received · Crate & Cargo" />
             <div className="mx-auto w-full max-w-xl px-5 py-16">
                 <h1 className="font-display text-6xl leading-[0.9] font-black uppercase">
                     Thank you, {order.customer_name.split(' ')[0]}

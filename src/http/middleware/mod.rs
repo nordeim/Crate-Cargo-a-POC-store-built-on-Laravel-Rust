@@ -1,3 +1,5 @@
 pub use handle_inertia_requests::HandleInertiaRequests;
+pub use security_headers::add_security_headers;
 
 mod handle_inertia_requests;
+mod security_headers;

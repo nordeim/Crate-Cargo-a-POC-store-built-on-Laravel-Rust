@@ -1,10 +1,10 @@
-import { Link, router } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 
 import CartThumb from './CartThumb';
 import LineStepper from './LineStepper';
 import { money } from '../lib/money';
-import type { CartItem, SharedCart } from '../types/store';
+import type { CartItem, SharedCart, SharedProps } from '../types/store';
 
 interface CrateDrawerProps {
     open: boolean;
@@ -29,6 +29,22 @@ interface Removed {
 export default function CrateDrawer({ open, cart, onClose }: CrateDrawerProps) {
     const dialog = useRef<HTMLDialogElement>(null);
     const undoButton = useRef<HTMLButtonElement>(null);
+    const { props } = usePage<SharedProps>();
+    // The latest error flash, mirrored INSIDE the dialog: the layout-level
+    // toasts sit under the modal's backdrop (top layer), dimmed and
+    // unclickable — errors raised from the drawer belong where they can be
+    // read and acted on (audit M6).
+    const flashError = (() => {
+        const flash = props.flash;
+
+        if (flash && typeof flash === 'object' && 'error' in flash) {
+            const message = (flash as { error?: unknown }).error;
+
+            if (typeof message === 'string') return message;
+        }
+
+        return null;
+    })();
     const [removed, setRemoved] = useState<Removed | null>(null);
 
     useEffect(() => {
@@ -83,6 +99,15 @@ export default function CrateDrawer({ open, cart, onClose }: CrateDrawerProps) {
                 </header>
 
                 <div className="flex-1 overflow-y-auto px-6 py-4">
+                    {flashError !== null && (
+                        <p
+                            role="alert"
+                            className="mb-4 border-2 border-navy bg-sun px-4 py-3 text-sm font-semibold text-navy"
+                        >
+                            {flashError}
+                        </p>
+                    )}
+
                     <p className="sr-only" role="status">
                         {cart.items.length} {cart.items.length === 1 ? 'line' : 'lines'}, subtotal {money(subtotal)}
                     </p>
