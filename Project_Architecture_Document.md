@@ -1,11 +1,35 @@
 # Crate & Cargo — Master Project Architecture Document (PAD) v1.0
 
 **Classification:** Internal Engineering Reference  
-**Status:** DEFINITIVE, PRODUCTION-LOCKED BLUEPRINT  
-**Companion Document:** README.md (user-facing), AGENTS.md (AI agent instructions)  
-**Last Updated:** 2026-12-22  
+**Status:** HISTORICAL v1.0 BODY + CURRENT-STATE OVERRIDES (below)  
+**Companion Document:** README.md (user-facing), **AGENTS.md (authoritative rules)**  
+**Last Updated:** 2026-12-28  
 **Audience:** Senior Engineers, Tech Leads, DevOps, and Onboarding Engineers  
 **Rule:** Every architectural decision in this document traces to a specific rationale. Nothing is here "because it's popular."
+
+---
+
+## Current-state overrides (2026-12-28) — read before the v1.0 body
+
+The v1.0 body below was accurate on 2026-12-22. It has since been superseded
+in specific, named ways; where it disagrees with this block or with
+`AGENTS.md`, **this block and AGENTS.md win.** The superseded ADRs are kept
+below deliberately — they are history, not instructions, and following them
+today would reintroduce resolved security bugs.
+
+| v1.0 says | The code now does | Where |
+|---|---|---|
+| Stock is advisory, never decremented (ADR-004); concurrent checkouts can oversell | Checkout conditionally decrements stock inside one transaction, in stable product order; a shortage rolls back the whole attempt and rejects with the live stock; two buyers cannot both take the last unit (race-tested) | `src/http/handlers/store/checkout.rs`, `tests/checkout.rs` |
+| Cart is session-stored (ADR-003) | The cart is database-backed: `carts` row keyed by session (the lock anchor), `cart_items` lines with a unique `(cart_id, product_id)` and a `1..=99` CHECK; the legacy session cart is imported once, transactionally, forget-after-commit | `src/http/handlers/store/cart.rs` |
+| No authentication; guest session is the only ownership check | Accounts exist: register/login (both throttled; remember-me), logout; checkouts stamp `orders.user_id`; receipts render for the placing session (a bounded set of its orders) or the owner; signed-in order history | `src/http/handlers/auth.rs`, `checkout.rs` |
+| 56 tests | No fixed counts anywhere: run `cargo test --tests` (9 suites) and `PLAYWRIGHT_BASE_URL=… npx playwright test` (29 specs at this writing) | `tests/`, `e2e/` |
+| Instrument Serif + Archivo, paper `#f4efe6` | Big Shoulders Variable + Instrument Sans, navy `#0c1530` / bone / sun tokens; the old font files are deleted | `resources/css/app.css`, `public/fonts/` |
+| Idempotency: any session's key returns its order | The retry key is scoped to the placing cart on both lookup and insert and never serializes to clients; cross-session replay places its own order, never the first session's receipt | `checkout.rs`, `src/models/order.rs` |
+| No Dockerfile | A multi-stage clean-build Dockerfile, a compose file (loopback-bound ports, required APP_KEY, named pgdata volume, healthcheck on /up) and an SSH-enabled development image | `Dockerfile`, `docker-compose*.yml` |
+| — | SSR is on (`INERTIA_SSR=true`, SSR server supervised before the backend), the catalog SSRs deep-linked filters, every page carries a server-set title, private pages are `noindex`, and every response carries CSP/HSTS/Referrer-Policy | `src/http/middleware/security_headers.rs`, `src/app.rs` |
+| — | Carts carry `last_activity_at`/`user_id` with a bounded daily `cart:prune`; orders have the `(user_id, id)` history index | `src/console/cart_prune.rs`, migrations |
+
+For anything not listed here, `AGENTS.md` and the code remain the reference.
 
 ---
 

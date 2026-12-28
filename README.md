@@ -1,6 +1,6 @@
 # Crate & Cargo
 
-A small store POC built on **Laravel Rust** — typed Rust models, Inertia pages, a session cart, and a checkout that writes orders to the database.
+A small store POC built on **Laravel Rust** — typed Rust models, Inertia pages, a database-backed cart, and a transactional checkout that consumes stock and writes orders to PostgreSQL.
 
 > **Status: proof of concept.** This repository is an application-layer POC on top of the Laravel Rust beta. It is not production-ready. See [Limitations](#limitations) before deploying anything.
 
@@ -16,7 +16,7 @@ A small store POC built on **Laravel Rust** — typed Rust models, Inertia pages
 
 Crate & Cargo is a deliberately small storefront used to validate a specific stack choice: **Laravel Rust as the backend, Inertia as the frontend bridge, and a compiled Rust binary as the deployment artifact.**
 
-The POC exercises the parts of the framework that matter for a real store before authentication or payments are introduced:
+The POC exercises the parts of the framework that matter for a real store, short of payments:
 
 - Typed models and compile-time-checked queries
 - Inertia page rendering with no REST or GraphQL API
@@ -27,7 +27,7 @@ The POC exercises the parts of the framework that matter for a real store before
 - Forward-only migrations, CHECK constraints for domain invariants, and a seeded catalog
 - Order and order-item persistence with receipt pages scoped to the placing session
 
-It intentionally stops before authentication, payments, and admin CRUD. Those are listed in [Roadmap](#roadmap).
+It intentionally stops before payments, email flows and admin CRUD. Those are listed in [Roadmap](#roadmap).
 
 ---
 
@@ -43,7 +43,7 @@ It intentionally stops before authentication, payments, and admin CRUD. Those ar
 - **Private receipts** — `/orders/{id}` renders only for the session that placed the order; guessing sequential ids gets a 404.
 - **Order confirmation** — "Order received" copy with a `CC-NNNN` reference and a snapshot ledger; no fulfilment claims the domain can't honour.
 - **Toast feedback** — keyed by visit identity so identical messages always announce again; successes carry a View-crate action, errors persist until dismissed.
-- **Motion & polish** — staggered card entry, drawer slide, cart badge pop — entrances only, behind `prefers-reduced-motion` and `(hover: hover)` guards.
+- **Motion & polish** — staggered card entrance and drawer slide only, behind `prefers-reduced-motion` and `(hover: hover)` guards.
 - **Accounts** — register, sign in (throttled, remember-me), sign out; a filled guest cart follows the person through login; signed-in checkouts attach to the account and appear in **order history** (`/orders`), readable from any session the owner signs into.
 - **Server-side rendering + SEO** — initial HTML renders on the server (`INERTIA_SSR=true`); products carry canonical slug URLs, Open Graph tags and Product/Offer JSON-LD (price + availability) so search listings and link previews see everything before JavaScript runs.
 - **No API boilerplate** — handlers return `inertia::render("Store/Index", props! { ... })` directly.
@@ -349,7 +349,7 @@ Run these in order after **any** restart or recreate. Each is a single command f
 | 2 | Fresh assets served | compare `curl -s http://localhost:8008/ | grep -oE 'assets/Index-[^"]+\.js'` with `ssh … 'ls /app/…/public/build/assets/ | grep "^Index"'` | Hashes match |
 | 3 | External URL up | `curl -s -o /dev/null -w "%{http_code}" https://crate-cargo.jesspete.shop/` | `200` |
 | 4 | Tunnel POST flow (CSRF + proxy trust) | the curl sequence below | `302` with `Location: https://crate-cargo.jesspete.shop/…` |
-| 5 | Browser smoke | `agent-browser open https://crate-cargo.jesspete.shop/` → click "ADD TO CART" | Toast appears, cart badge pops to `1`, no console/page errors |
+| 5 | Browser smoke | `agent-browser open https://crate-cargo.jesspete.shop/` → click "ADD TO CART" | Toast appears, header count reads `1`, no console/page errors |
 | 6 | Database expectations | `ssh … 'psql -h /app/…/.toolchain/pgsock -p 5433 -U postgres -d laravel -c "SELECT count(*) FROM products"'` | 6 products; orders/sessions may have reverted after a recreate |
 
 **Check 4 in full** — the tunnel's CSRF round-trip and the `trust_proxies` regression check (a tokenless POST must still be a `403`; a valid POST must redirect to the public origin, never `http://localhost`):
@@ -518,7 +518,7 @@ Run from the repository root with the rootless toolchain exported (see Appendix 
 | `tests/products.rs` | 6 | Catalog ordering, empty state, 404, sold-out, no-image product |
 | `tests/seeders.rs` | 5 | Idempotent seeder, sold-out product, local image paths |
 
-Total: **79 tests**, all passing on `main`.
+Run `cargo test --tests` for the current count (9 suites; the audit-fix era added the idempotency, receipt, pruning and filter regressions on top of the originals). All green on `main`.
 
 ### Prerequisites
 
@@ -551,7 +551,7 @@ This is a POC. The following are **known and intentional**:
 - **No admin CRUD.** Products are managed by editing the seeder and re-running it.
 - **No email receipts.** Signed-in users have order history; guests keep only their confirmation view.
 - **Beta API surface.** Laravel Rust is in beta, and releases before 1.0 may include breaking changes to APIs and configuration. The `#[laravel::input]` macro shape and route-model-binding signatures are the most likely points of drift.
-- **Automated tests exist.** A `#[laravel::test]` feature suite covers auth, cart, checkout, models, products, and seeders — **79 tests** across `tests/`, including concurrency (parallel adds, last-unit oversell), idempotency, restore, privacy and database-constraint regressions — plus a **24-spec Playwright suite** (`e2e/`) running in CI against production assets, covering the full store and auth journeys, the browser-race regressions from the audits, an axe accessibility smoke, and raw-HTML SSR gates.
+- **Automated tests exist.** A `#[laravel::test]` feature suite covers auth, cart, checkout, models, products, seeders and the audit regressions across `tests/` — including true concurrency (parallel adds, a `tokio::join!` last-unit race), cart-scoped idempotency, restore, receipt privacy and database-constraint regressions. Run `cargo test --tests` for the current count. A Playwright suite (`e2e/`) runs in CI against production assets: the full store and auth journeys, the browser-race regressions from the audits, an axe accessibility gate (moderate and up), raw-HTML SSR gates, the security headers and the sitemap.
 
 ## Troubleshooting
 
