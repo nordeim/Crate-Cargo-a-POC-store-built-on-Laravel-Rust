@@ -624,29 +624,41 @@ async fn a_repeated_checkout_with_the_same_idempotency_key_returns_the_original_
 async fn two_sessions_cannot_both_buy_the_last_unit(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 1).await?;
 
-    // Session A buys the last unit.
-    app.post("/checkout")
-        .from("/cart")
-        .with_session(session_cart(&[line(product.id, 1)]))
-        .form(valid_form_with_key("session-a"))
-        .await
-        .assert_redirect();
-
-    // Session B still has one in its cart and tries too: stock is gone, so
-    // the checkout is rejected and no second order exists.
-    let rejected = app
+    // A TRUE race, not a replay of the winner's aftermath (audit F-15): two
+    // independent sessions fire at the same instant on the last unit. The
+    // conditional decrement guarantees exactly one buys and the other is
+    // honestly refused — never a 500, never a second order.
+    let a = app
         .post("/checkout")
         .from("/cart")
         .with_session(session_cart(&[line(product.id, 1)]))
-        .form(valid_form_with_key("session-b"))
-        .follow_redirects()
-        .await;
+        .form(valid_form_with_key("session-a"));
+    let b = app
+        .post("/checkout")
+        .from("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .form(valid_form_with_key("session-b"));
 
-    rejected
-        .assert_ok()
-        .assert_inertia()
-        .component("Store/Checkout")
-        .flash("error", "Only 0 left in stock for Enamel Camp Mug.");
+    let (a, b) = tokio::join!(a, b);
+
+    let mut winners = 0;
+    let mut losers = 0;
+
+    for (response, who) in [(a, "session-a"), (b, "session-b")] {
+        let location = response.header("location").unwrap_or_default().to_owned();
+        assert!(!location.is_empty(), "{who} got no redirect (status {})", response.status());
+
+        if location.contains("/orders/") {
+            winners += 1;
+        } else if location.contains("/checkout") {
+            losers += 1;
+        } else {
+            panic!("{who} redirected somewhere unexpected: {location}");
+        }
+    }
+
+    assert_eq!(winners, 1, "exactly one session buys the last unit");
+    assert_eq!(losers, 1, "the other is refused, not errored");
 
     app.assert_database_count("orders", 1).await;
     app.assert_database_count("order_items", 1).await;

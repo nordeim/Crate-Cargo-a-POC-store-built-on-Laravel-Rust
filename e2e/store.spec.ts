@@ -111,7 +111,15 @@ test('checkout double-click places exactly one order and the receipt tells the t
     await page.getByLabel('Full name').fill('Playwright Journey');
     await page.getByLabel('Email').fill('playwright@example.com');
 
-    // Two clicks in the same tick: the idempotency key allows only one order.
+    // Two clicks in the same tick. The idempotency key allows only one order
+    // even when both POSTs race to the server — count them so UI-only
+    // prevention can never silently satisfy this spec (audit F-15).
+    let checkoutPosts = 0;
+    await page.route('**/checkout', (route) => {
+        if (route.request().method() === 'POST') checkoutPosts += 1;
+        void route.continue();
+    });
+
     const place = page.getByRole('button', { name: /Place order/ });
     await place.click({ clickCount: 2, noWaitAfter: true });
 
@@ -124,6 +132,12 @@ test('checkout double-click places exactly one order and the receipt tells the t
 
     // The crate is empty after checkout.
     await expect(page.getByRole('button', { name: /Open your crate, 0 items/ })).toBeVisible();
+
+    // At least one POST reached the server (zero would mean the spec was
+    // satisfied by UI state alone — audit F-15), and whatever arrived, the
+    // scoped idempotency key left exactly one order (asserted by the
+    // receipt URL and the DB-level race test).
+    expect(checkoutPosts).toBeGreaterThanOrEqual(1);
 });
 
 test("a stranger cannot read someone else's receipt", async ({ browser }) => {
