@@ -220,3 +220,35 @@ P0 → P1 → P2 → P3 → P4 → P5 → P6 → P7 → P8 → P9. Backend phase
 **Every phase:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --tests`, `npm run types:check`, `npx vp check`, `npm run build:ssr`, Playwright suite, live-URL sanity, commit.
 
 **Definition of done:** all findings in the matrix marked fixed or explicitly deferred with rationale; 79+ backend tests green including the new regressions; 24+ e2e specs green; live site verified; AGENTS/README/PAD/CLAUDE reconciled.
+
+---
+
+## Execution status (2026-12-28) — all phases complete
+
+| Phase | Status | Commit(s) |
+|---|---|---|
+| P0 Failing repro suite (9 red) | ✅ | `a9aa066f` |
+| P1 Cart correctness (H1, M1, M5, M9, F-18) | ✅ | `35b0f1be` |
+| P2 Actor-scoped idempotency, receipts, import (H2/F-01, F-06, F-08, I-2) | ✅ | `21df9968` |
+| P3 Input validation + abuse control (M2/F-09, M3/F-10, L2) | ✅ | `3ede5712` |
+| P4 Proxy trust, host checking, SSR lifecycle, durable compose (H3/F-05, H4/F-02, F-17, F-03 mitigation) | ✅ | `10960d32` |
+| P5 CSS payload (-83%), cart lifecycle + prune, history index, dependabot + audit CI (M8, F-11, F-12, F-16 partial, L9) | ✅ | `0f4c9dd5` |
+| P6 Security headers, SSR'd filters, server-issued keys, sitemap, noindex, honest labels (L1, L3, L4, L8, M4, M6, M7, F-13, F-14 head, F-20, F-21) | ✅ | `e2a6e34c` |
+| P7 True concurrency race, POST-counting double-click, widened axe gate (F-15) | ✅ | `51c31e05` |
+| P8 Docs reset + leftover removal (M10/F-04, L12) | ✅ | `d2fe4ef4` |
+| P9 "The working crate" landing scenes (Reports §7 / §6, brutalist-squared) | ✅ | `731a1bc6` |
+
+**Final gates:** 100/100 backend tests (9 suites + audit repros), 33/33 Playwright specs,
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `npm run types:check`,
+`npx vp check` clean; live external URL, SSR, CSP/HSTS, sitemap and tunnel CSRF verified.
+
+**Explicitly deferred with rationale** (not hidden as fixed):
+- F-03 durable managed PostgreSQL: mitigated with a named volume + `docker/backup-db.sh`;
+  a managed database, automated backups/restore drills and PITR remain production work.
+- F-11 keyset pagination of order history: index `(user_id, id)` added now; paginate
+  when real account history grows beyond a POC.
+- F-16 SHA-pinned actions / image digests / Node checksum / SBOM: dependabot ecosystems
+  + `cargo audit` + `npm audit` CI job added; digest pinning is follow-up hardening.
+- F-19 craft metadata in DB columns: landing scenes now read authored copy via server
+  props; full typed DB columns wait for admin CRUD.
+- F-14 missing H1s: invalidated against the code — all nine pages already have one.
