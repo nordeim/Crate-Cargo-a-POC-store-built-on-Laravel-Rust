@@ -117,3 +117,6 @@ mock-concept-design-awesome-for-reference/
 # --- Playwright E2E output (traces, screenshots, error contexts) ------------
 /test-results/
 /playwright-report/
+
+# --- Database backups -------------------------------------------------------
+/backups/

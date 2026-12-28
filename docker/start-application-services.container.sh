@@ -115,6 +115,9 @@ kill_by_port() {
 log "Stopping existing services for a clean restart..."
 
 kill_by_port "$BACKEND_PORT" "Rust backend"
+# A stale SSR server serves stale component code after a rebuild; it must
+# not outlive its backend (audit F-17).
+kill_by_port 13714 "Inertia SSR server" 2>/dev/null || true
 
 if [ -x "$PG_BIN_DIR/pg_ctl" ] && "$PG_BIN_DIR/pg_ctl" -D "$PGDATA" status > /dev/null 2>&1; then
     log "Stopping existing PostgreSQL on port ${PG_PORT}..."
@@ -122,11 +125,12 @@ if [ -x "$PG_BIN_DIR/pg_ctl" ] && "$PG_BIN_DIR/pg_ctl" -D "$PGDATA" status > /de
 fi
 
 log "Waiting for ports to be released..."
-for port in "$PG_PORT" "$BACKEND_PORT"; do
+for port in "$PG_PORT" "$BACKEND_PORT" 13714; do
     local_name=""
     case "$port" in
         "$PG_PORT")      local_name="PostgreSQL" ;;
         "$BACKEND_PORT") local_name="Rust backend" ;;
+        13714)           local_name="Inertia SSR server" ;;
     esac
     i=0
     while [ "$i" -lt 30 ]; do
@@ -176,8 +180,18 @@ fi
 # Step 2: Inertia SSR server (before the backend, which probes it once at
 # startup). Non-fatal — the backend falls back to client-side rendering if
 # this process is missing or dies.
+#
+# The environment variable wins (ENV INERTIA_SSR=true in the image, or the
+# compose/`docker run` environment); the .env grep covers deployments that
+# configure through a file instead. A clean image has no .env, so the env
+# check is what actually enables SSR there.
 # ---------------------------------------------------------------------------
-if grep -q "^INERTIA_SSR=true" "$APP_DIR/.env" 2>/dev/null && [ -f "$APP_DIR/bootstrap/ssr/app.js" ]; then
+SSR_ENABLED="${INERTIA_SSR:-false}"
+if [ "$SSR_ENABLED" != "true" ] && grep -q "^INERTIA_SSR=true" "$APP_DIR/.env" 2>/dev/null; then
+    SSR_ENABLED=true
+fi
+
+if [ "$SSR_ENABLED" = "true" ] && [ -f "$APP_DIR/bootstrap/ssr/app.js" ]; then
     log "Starting Inertia SSR server on port 13714..."
     setsid env NODE_ENV=production \
         node "$APP_DIR/bootstrap/ssr/app.js" > "$APP_DIR/.toolchain/ssr.log" 2>&1 < /dev/null &

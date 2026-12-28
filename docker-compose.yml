@@ -12,10 +12,17 @@
 # Rootless runtime: an app user pete (uid=1000, gid=1000) is created in the
 # image; it owns the app dir and /opt/venv, and all services run as it.
 #
+# Durability: the PostgreSQL data lives in a named volume, so recreating the
+# container (or rebuilding the image) keeps orders and accounts. Without it,
+# the database reverts to the image snapshot on every recreation. Back it
+# up with pg_dump (see docker/backup-db.sh).
+#
 # Usage:
+#   export APP_KEY="$(laravel key:generate --show)"   # required, no default
 #   docker compose up --build        # build and run
 #   docker compose logs -f           # watch backend/postgres logs
-#   open http://localhost:8008       # the app
+#   open http://localhost:8008       # the app (loopback only — front it with
+#                                    # a tunnel or proxy to expose it)
 services:
   crate-and-cargo:
     build:
@@ -24,6 +31,39 @@ services:
     image: crate-and-cargo:latest
     container_name: crate-cargo-app
     ports:
-      - "8008:8008"   # Rust backend — serves app + frontend from public/build/
+      # Loopback only: the app is reached through a tunnel or reverse proxy
+      # (cloudflared, Caddy, nginx) running on this host. Publishing on all
+      # interfaces would let LAN clients spoof X-Forwarded-* headers that a
+      # NAT'd connection makes indistinguishable from the proxy's.
+      - "127.0.0.1:8008:8008"
       # - "5433:5433" # optional: expose the in-container PostgreSQL to the host
+    environment:
+      # Required, no default: without an encryption key the backend starts,
+      # listens, and then 500s on every page — fail the compose up instead.
+      APP_KEY: "${APP_KEY:?set APP_KEY, e.g. export APP_KEY=\"$(laravel key:generate --show)\"}"
+      APP_NAME: "${APP_NAME:-Crate & Cargo}"
+      APP_ENV: "${APP_ENV:-production}"
+      APP_DEBUG: "${APP_DEBUG:-false}"
+      APP_URL: "${APP_URL:-http://localhost:8008}"
+      # The Docker bridge networks: the address the published-port NAT (and
+      # anything in front of it, like cloudflared) reaches the app through.
+      # Add your proxy's address here when the topology changes.
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-172.16.0.0/12}"
+      INERTIA_SSR: "true"
+      SERVER_HOST: 0.0.0.0
+      DATABASE_URL: postgres://postgres@127.0.0.1:5433/laravel
+    volumes:
+      # Survives container recreation and image rebuilds (see Durability).
+      - pgdata:/app/crate-Cargo-a-POC-store-built-on-Laravel-Rust/.toolchain/pgdata
+    healthcheck:
+      # Readiness, not liveness: the backend answers /up only once the
+      # database is reachable and migrations have run.
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8008/up"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
+
+volumes:
+  pgdata:

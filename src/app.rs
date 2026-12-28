@@ -8,6 +8,16 @@ use crate::routes;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
+/// The host portion of a URL, port stripped: `https://shop.example:8443/x`
+/// becomes `shop.example` — the shape `trust_hosts` compares against the
+/// request's host header.
+fn url_host(url: &str) -> String {
+    let authority = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = authority.split(['/', '?', '#']).next().unwrap_or_default();
+
+    authority.split(':').next().unwrap_or_default().to_owned()
+}
+
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(migrations())
@@ -40,12 +50,35 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            // Only proxies named in TRUSTED_PROXIES (comma-separated IPs or
+            // CIDR ranges) speak for the client: their X-Forwarded-* headers
+            // set the client IP, scheme and host used by redirects, canonical
+            // URLs and throttles. The default trusts NOBODY — an unset
+            // variable means direct connections, whose headers are their
+            // own. Deployments behind a proxy (the Docker NAT that carries
+            // cloudflared's traffic, a load balancer, a local dev proxy) list
+            // its address; "*" is available but must be a deliberate choice.
+            let proxies: Vec<String> = std::env::var("TRUSTED_PROXIES")
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+                .collect();
+
             middleware
-                // cloudflared terminates TLS and reaches the backend through
-                // Docker's NAT, so honor X-Forwarded-* from any hop — redirects
-                // and absolute URLs then carry the public https scheme/host.
-                .trust_proxies(["*"])
+                .trust_proxies(proxies)
+                // The hosts this app answers for: the public URL plus the
+                // loopback names, so production rejects forged Host headers
+                // while host-side health checks and e2e runs keep working.
+                // (The framework skips the check in local/testing.)
+                .trust_hosts([
+                    url_host(&config.app.url),
+                    "127.0.0.1".to_owned(),
+                    "localhost".to_owned(),
+                    "[::1]".to_owned(),
+                ])
                 .web(|web| {
                     web.append(inertia::middleware(HandleInertiaRequests));
                 });
