@@ -204,7 +204,11 @@ async fn the_sitemap_lists_the_catalog_and_every_product(app: Application) -> la
         "sitemap content-type: {content_type}"
     );
 
-    assert!(body.contains("<urlset"), "not a sitemap: starts with {}", &body[..body.len().min(40)]);
+    assert!(
+        body.contains("<urlset"),
+        "not a sitemap: starts with {}",
+        &body[..body.len().min(40)]
+    );
     assert!(body.contains("/products/enamel-camp-mug"), "product URLs are missing");
 
     Ok(())
@@ -220,15 +224,9 @@ async fn every_response_carries_the_security_headers(app: Application) -> larave
         ("strict-transport-security", "max-age=31536000"),
         ("referrer-policy", "strict-origin-when-cross-origin"),
     ] {
-        let value = response
-            .header(name)
-            .unwrap_or_default()
-            .to_owned();
+        let value = response.header(name).unwrap_or_default().to_owned();
 
-        assert!(
-            value.contains(expected),
-            "missing or wrong {name}: {value}"
-        );
+        assert!(value.contains(expected), "missing or wrong {name}: {value}");
     }
 
     Ok(())
@@ -238,7 +236,11 @@ async fn every_response_carries_the_security_headers(app: Application) -> larave
 async fn meta_descriptions_never_cut_a_word_in_half(app: Application) -> laravel::Result<()> {
     // A description whose 155-byte boundary lands mid-word: the truncation
     // must back off to the last full word (audit F-20).
-    let long = format!("{}{}", "packs small and lasts a long time in daily use at the dock and on the trail ".repeat(4), "durability.");
+    let long = format!(
+        "{}{}",
+        "packs small and lasts a long time in daily use at the dock and on the trail ".repeat(4),
+        "durability."
+    );
 
     create!(Product {
         name: "Field Notes No. 1",
@@ -261,7 +263,9 @@ async fn meta_descriptions_never_cut_a_word_in_half(app: Application) -> laravel
 
     assert!(description.ends_with('…'), "truncated: {description}");
     assert!(
-        !description.trim_end_matches('…').ends_with(['a', 'e', 'i', 'o', 'u', 't', 'n', 's', 'r'])
+        !description
+            .trim_end_matches('…')
+            .ends_with(['a', 'e', 'i', 'o', 'u', 't', 'n', 's', 'r'])
             || !long.contains(description.trim_end_matches('…')),
         "description must end at a word boundary: {description}"
     );

@@ -40,3 +40,9 @@ test('axe: the open crate drawer has no gated violations', async ({ page }) => {
     await page.getByRole('button', { name: /Open your crate/ }).click();
     await assertNoGateViolations(page, 'open drawer');
 });
+
+test('axe: the landing scenes have no gated violations', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#pack').scrollIntoViewIfNeeded();
+    await assertNoGateViolations(page, 'pack your own scene');
+});

@@ -646,7 +646,11 @@ async fn two_sessions_cannot_both_buy_the_last_unit(app: Application) -> laravel
 
     for (response, who) in [(a, "session-a"), (b, "session-b")] {
         let location = response.header("location").unwrap_or_default().to_owned();
-        assert!(!location.is_empty(), "{who} got no redirect (status {})", response.status());
+        assert!(
+            !location.is_empty(),
+            "{who} got no redirect (status {})",
+            response.status()
+        );
 
         if location.contains("/orders/") {
             winners += 1;

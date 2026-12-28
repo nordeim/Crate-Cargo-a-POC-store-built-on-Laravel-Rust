@@ -9,7 +9,8 @@ import { expect, test, type Page } from '@playwright/test';
 async function openCatalog(page: Page) {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: /packed/i })).toBeVisible();
-    await expect(page.getByRole('list').locator('li')).toHaveCount(6);
+    // Scope to the catalog — the new landing scenes also render product lists.
+    await expect(page.locator('#goods').getByRole('list').locator('li')).toHaveCount(6);
 }
 
 test('catalog renders the loading-dock storefront', async ({ page }) => {
@@ -17,7 +18,7 @@ test('catalog renders the loading-dock storefront', async ({ page }) => {
 
     // Hero image, live result count, and URL-backed filters.
     await expect(page.locator('img[src="/images/hero.webp"]')).toBeAttached();
-    await expect(page.getByRole('status')).toContainText('6 of 6 shown');
+    await expect(page.locator('#goods').getByRole('status')).toContainText('6 of 6 shown');
     await expect(page.getByLabel('Search goods')).toBeVisible();
     await expect(page.getByLabel('Sort by')).toBeVisible();
     await expect(page.getByRole('checkbox', { name: 'In stock only' })).toBeVisible();
@@ -27,11 +28,11 @@ test('search and in-stock filters narrow the catalog and survive the URL', async
     await openCatalog(page);
 
     await page.getByLabel('Search goods').fill('mug');
-    await expect(page.getByRole('status')).toContainText('1 of 6 shown');
+    await expect(page.locator('#goods').getByRole('status')).toContainText('1 of 6 shown');
 
     await page.getByLabel('Search goods').fill('');
     await page.getByRole('checkbox', { name: 'In stock only' }).check();
-    await expect(page.getByRole('status')).toContainText('5 of 6 shown');
+    await expect(page.locator('#goods').getByRole('status')).toContainText('5 of 6 shown');
 
     // The filter state lives in the URL.
     await expect(page).toHaveURL(/stock=1/);
@@ -40,7 +41,7 @@ test('search and in-stock filters narrow the catalog and survive the URL', async
 test('add to cart announces, badges and opens the drawer', async ({ page }) => {
     await openCatalog(page);
 
-    await page.getByRole('button', { name: 'Add Field Notes No. 1 to crate' }).click();
+    await page.locator('#goods').getByRole('button', { name: 'Add Field Notes No. 1 to crate' }).click();
 
     // Identical messages must always re-announce — the toast is keyed by visit.
     const toast = page.locator('#toasts > div').filter({ hasText: 'added to your cart' }).last();
@@ -58,7 +59,7 @@ test('add to cart announces, badges and opens the drawer', async ({ page }) => {
 
 test('steppers update the drawer and never lose focus at the cap', async ({ page }) => {
     await openCatalog(page);
-    await page.getByRole('button', { name: 'Add Enamel Camp Mug to crate' }).click();
+    await page.locator('#goods').getByRole('button', { name: 'Add Enamel Camp Mug to crate' }).click();
     const toast = page.locator('#toasts > div').filter({ hasText: 'added to your cart' }).last();
     await toast.getByRole('button', { name: 'View crate' }).click();
     const dialog = page.getByRole('dialog');
@@ -78,7 +79,7 @@ test('steppers update the drawer and never lose focus at the cap', async ({ page
 
 test('minus at one removes the line and Undo restores it exactly', async ({ page }) => {
     await openCatalog(page);
-    await page.getByRole('button', { name: 'Add Brass Key Clip to crate' }).click();
+    await page.locator('#goods').getByRole('button', { name: 'Add Brass Key Clip to crate' }).click();
     const toast = page.locator('#toasts > div').filter({ hasText: 'added to your cart' }).last();
     await toast.getByRole('button', { name: 'View crate' }).click();
     const dialog = page.getByRole('dialog');
@@ -99,7 +100,7 @@ test('minus at one removes the line and Undo restores it exactly', async ({ page
 
 test('checkout double-click places exactly one order and the receipt tells the truth', async ({ page }) => {
     await openCatalog(page);
-    await page.getByRole('button', { name: 'Add Canvas Utility Tote to crate' }).click();
+    await page.locator('#goods').getByRole('button', { name: 'Add Canvas Utility Tote to crate' }).click();
     const toast = page.locator('#toasts > div').filter({ hasText: 'added to your cart' }).last();
     await toast.getByRole('button', { name: 'View crate' }).click();
 
@@ -144,7 +145,7 @@ test("a stranger cannot read someone else's receipt", async ({ browser }) => {
     // Place an order in one session.
     const shopper = await browser.newPage();
     await shopper.goto('/');
-    await shopper.getByRole('button', { name: 'Add Enamel Camp Mug to crate' }).click();
+    await shopper.locator('#goods').getByRole('button', { name: 'Add Enamel Camp Mug to crate' }).click();
     const toast = shopper.locator('#toasts > div').filter({ hasText: 'added to your cart' }).last();
     await toast.getByRole('button', { name: 'View crate' }).click();
     await shopper.getByRole('dialog').getByRole('link', { name: 'Check out' }).click();
@@ -162,4 +163,41 @@ test("a stranger cannot read someone else's receipt", async ({ browser }) => {
     await expect(stranger.getByRole('heading', { name: 'Lost crate' })).toBeVisible();
     await expect(stranger.getByText('private@example.com')).toHaveCount(0);
     await stranger.close();
+});
+
+test('the landing scenes tell the story and pack your own crate through the real cart', async ({ page }) => {
+    await openCatalog(page);
+
+    // The three authored scenes sit above the catalog, all SSR'd.
+    await expect(page.getByRole('heading', { name: 'Packed to last', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Pack your own' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'The goods', level: 2 })).toBeVisible();
+
+    // A tap in "Pack your own" is a REAL server mutation: the header count,
+    // the crate slot and the subtotal all update from the shared cart prop.
+    const pack = page.locator('#pack');
+    await pack.getByRole('button', { name: /Field Notes No\. 1.*add \+/ }).click();
+    await expect(page.getByRole('button', { name: /Open your crate, 1 item/ })).toBeVisible();
+    await expect(pack.getByRole('status')).toContainText('$18.00');
+    await expect(pack.getByRole('img', { name: /Field Notes No. 1, 1 packed/ })).toBeVisible();
+
+    // The same crate is in the drawer.
+    await page.getByRole('button', { name: /Open your crate, 1 item/ }).click();
+    await expect(page.getByRole('dialog')).toContainText('Field Notes No. 1');
+});
+
+test('reduced motion keeps every scene readable without scroll choreography', async ({ browser }) => {
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    const page = await context.newPage();
+
+    await page.goto('/');
+
+    // No scroll runway: the opening is one viewport, and the unpacking
+    // renders as stacked sections rather than a pinned scroll stage.
+    await expect(page.getByRole('heading', { name: 'Packed to last', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Pack your own' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Field Notes No\. 1.*add \+/ }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Good goods. Plain prices.' })).toBeVisible();
+
+    await context.close();
 });

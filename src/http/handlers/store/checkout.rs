@@ -4,9 +4,9 @@ use laravel::auth::{Auth, Authenticated};
 use laravel::db::{self, col};
 use laravel::head::{self, Head, Robots};
 use laravel::inertia::{self, Page, props};
-use laravel::str;
 use laravel::model::create;
 use laravel::prelude::*;
+use laravel::str;
 
 use crate::http::handlers::store::cart::{self, current_cart, lock_cart, product_id_i64};
 use crate::models::{CartItem, Order, OrderItem, Product, User};
@@ -116,18 +116,11 @@ pub async fn create(session: Session) -> laravel::Result<Page> {
     // Touch the cart so a legacy session cart is imported before rendering.
     current_cart(&session).await?;
 
-    head::merge(
-        Head::new()
-            .title("Check out")
-            .robots([Robots::NoIndex, Robots::Follow]),
-    );
+    head::merge(Head::new().title("Check out").robots([Robots::NoIndex, Robots::Follow]));
 
     let checkout_key = str::uuid().to_string();
 
-    Ok(inertia::render(
-        "Store/Checkout",
-        props! { checkout_key },
-    ))
+    Ok(inertia::render("Store/Checkout", props! { checkout_key }))
 }
 
 pub async fn store(

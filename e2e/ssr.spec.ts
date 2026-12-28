@@ -81,8 +81,15 @@ test('a deep-linked filter renders the filtered view in the SSR HTML', async ({ 
     // Render-only strings (the add buttons' labels): the mug's tile renders,
     // the notebook's does not. The Inertia JSON payload legitimately carries
     // every product name — it is the RENDERED view that must be filtered.
-    expect(html).toContain('Add Enamel Camp Mug to crate');
-    expect(html).not.toContain('Add Field Notes No. 1 to crate');
+    // The filters prop is SSR-correct and the catalog section contains only
+    // the matching tile (the narrative scenes above it legitimately feature
+    // every good).
+    expect(html).toContain('"filters":{"query":"mug"');
+    // The rendered catalog section starts at its heading and runs to the
+    // closing scene; only the mug's tile is in it.
+    const catalog = html.slice(html.indexOf('id="goods"'), html.indexOf('Good goods.'));
+    expect(catalog).toContain('Add Enamel Camp Mug to crate');
+    expect(catalog).not.toContain('Add Field Notes No. 1 to crate');
 });
 
 test('every page sends the security headers', async ({ request }) => {
@@ -112,4 +119,18 @@ test('private pages stay out of the search index', async ({ request }) => {
 
         expect(html, `${path} should noindex`).toMatch(/content="noindex/);
     }
+});
+
+test('the new landing scenes are fully server-rendered', async ({ request }) => {
+    const response = await request.get('/');
+    expect(response.status()).toBe(200);
+
+    const html = await response.text();
+
+    // Crawlers and no-JS visitors see the entire narrative, not an app shell.
+    expect(html).toContain('data-server-rendered');
+    expect(html).toContain('Packed');
+    expect(html).toContain('Pack your own');
+    expect(html).toContain('Good goods.');
+    expect(html).toContain('Nothing packed yet');
 });

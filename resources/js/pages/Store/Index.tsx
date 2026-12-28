@@ -1,6 +1,10 @@
 import { type ReactNode, useMemo, useState } from 'react';
 
 import ProductCard from '../../components/ProductCard';
+import StorefrontHero from './scenes/StorefrontHero';
+import Unpacking from './scenes/Unpacking';
+import PackYourOwn from './scenes/PackYourOwn';
+import Closing from './scenes/Closing';
 import StoreLayout from '../../components/StoreLayout';
 import type { CatalogFilters, Product } from '../../types/store';
 
@@ -70,42 +74,24 @@ export default function Index({ products, filters: initial }: Props) {
 
     const unfiltered = filters.query === '' && filters.sort === 'featured' && !filters.inStock;
 
+    const featured = products.find((product) => product.slug === 'field-notes-no-1') ?? products[0];
+
     const change = (next: Filters) => {
         setFilters(next);
         applyFilters(next);
     };
 
-    const scrollToGoods = () => {
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        document.getElementById('goods')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
-    };
-
     return (
         <>
-            <section aria-label="Storefront" className="relative isolate overflow-hidden bg-navy text-bone">
-                <img
-                    src="/images/hero.webp"
-                    alt="A pine crate packed with a notebook, enamel mug, canvas tote, brass clip, socks and brush"
-                    className="absolute inset-0 h-full w-full object-cover opacity-35 lg:left-auto lg:w-[62%] lg:opacity-100"
-                />
-                <div className="relative mx-auto max-w-7xl px-5 py-10 sm:px-8 sm:py-14 lg:flex lg:min-h-[34rem] lg:flex-col lg:justify-center">
-                    <h1 className="font-display text-5xl leading-[0.86] font-black uppercase sm:text-8xl lg:text-9xl">
-                        Packed
-                        <br />
-                        to last
-                    </h1>
-                    <p className="mt-5 hidden max-w-sm text-lg text-bone/80 sm:block">
-                        Six everyday goods in small runs. Priced plainly, built to be used.
-                    </p>
-                    <button
-                        type="button"
-                        onClick={scrollToGoods}
-                        className="mt-4 inline-flex min-h-12 items-center self-start bg-sun px-7 font-semibold text-navy transition-colors hovers:bg-bone sm:mt-7"
-                    >
-                        Shop the crate
-                    </button>
-                </div>
-            </section>
+            <StorefrontHero
+                goodsId="goods"
+                featuredSlug={featured?.slug ?? products[0]?.slug ?? ''}
+                featuredName={featured?.name ?? products[0]?.name ?? 'the goods'}
+            />
+
+            <Unpacking products={products} />
+
+            <PackYourOwn products={products} />
 
             <section
                 id="goods"
@@ -179,6 +165,7 @@ export default function Index({ products, filters: initial }: Props) {
                     </ul>
                 )}
             </section>
+            <Closing />
         </>
     );
 }

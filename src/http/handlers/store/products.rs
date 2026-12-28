@@ -1,11 +1,11 @@
+use laravel::config;
 use laravel::head::schema::{Availability, Offer, Product as ProductSchema};
-use laravel::prelude::*;
-use serde::{Deserialize, Serialize};
 use laravel::head::{self, Head};
 use laravel::http::Query;
 use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
 use laravel::view::{View, data, view};
-use laravel::config;
+use serde::{Deserialize, Serialize};
 
 use crate::models::Product;
 
@@ -72,13 +72,12 @@ pub async fn index(Query(query): Query<CatalogQuery>) -> laravel::Result<Page> {
                 "Field notes, enamel mugs, canvas totes and other everyday goods — \
                  priced plainly, packed to last.",
             )
-            .og_image(laravel::head::OgImage::new("/images/hero.webp").alt("A pine crate packed with the store's six goods")),
+            .og_image(
+                laravel::head::OgImage::new("/images/hero.webp").alt("A pine crate packed with the store's six goods"),
+            ),
     );
 
-    Ok(inertia::render(
-        "Store/Index",
-        props! { products, filters },
-    ))
+    Ok(inertia::render("Store/Index", props! { products, filters }))
 }
 
 pub async fn show(product: Product) -> Page {
@@ -164,6 +163,5 @@ pub async fn sitemap() -> laravel::Result<View> {
 
     let base = config().app.url.trim_end_matches('/').to_owned();
 
-    Ok(view("sitemap", data! { base, products })
-        .with_header("content-type", "application/xml; charset=utf-8"))
+    Ok(view("sitemap", data! { base, products }).with_header("content-type", "application/xml; charset=utf-8"))
 }

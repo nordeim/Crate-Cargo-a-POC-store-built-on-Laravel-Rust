@@ -79,11 +79,14 @@
 
     /* Motion — entrances only; reduced motion disables every keyframe. */
     --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-glide: cubic-bezier(0.16, 1, 0.3, 1);
 
     --animate-fade-rise: fade-rise 0.5s var(--ease-out-soft) both;
     --animate-badge-pop: badge-pop 0.45s var(--ease-out-soft);
     --animate-drawer-in: drawer-in 0.3s var(--ease-out-soft);
     --animate-toast-in: toast-in 0.3s var(--ease-out-soft);
+    --animate-pop: pop 0.45s var(--ease-glide);
+    --animate-drop: drop 0.5s var(--ease-glide) both;
 
     @keyframes fade-rise {
         from {
@@ -127,6 +130,19 @@
             translate: 0 0;
         }
     }
+
+    @keyframes pop {
+        45% {
+            scale: 1.35;
+        }
+    }
+
+    @keyframes drop {
+        from {
+            opacity: 0;
+            translate: 0 -24px;
+        }
+    }
 }
 
 @layer base {
@@ -150,4 +166,63 @@
 /* Diagonal hatch for images that do not exist. */
 @utility texture-hatch {
     background-image: repeating-linear-gradient(45deg, var(--color-navy) 0 12px, var(--color-navy-deep) 12px 24px);
+}
+
+/*
+ * The landing scenes — "the working crate".
+ *
+ * Scroll progress arrives as --p on the section element (see
+ * resources/js/hooks/motion.ts: rAF writes the variable, never React state,
+ * so scrubbing is compositor-only). Without JavaScript, before hydration,
+ * and under prefers-reduced-motion, --p stays at 0 and each scene holds its
+ * opening composition — the still variant IS the first frame, so SSR,
+ * crawlers and motion-sensitive visitors see identical content.
+ */
+
+.hero-stage {
+    --q: min(1, calc(var(--p, 0) / 0.7));
+}
+
+/* The crate photograph: a flat inset plate on navy that opens toward full
+ * bleed as you scroll. Squared on purpose — no corner radius, no shadow. */
+.hero-photo {
+    /* The inset plate begins below the headline and opens to full bleed
+       as --q climbs 0 → 1. */
+    clip-path: inset(calc((1 - var(--q)) * 42%) calc((1 - var(--q)) * 9%) calc((1 - var(--q)) * 5%));
+}
+
+.hero-photo img {
+    scale: calc(1.12 - var(--q) * 0.12);
+}
+
+/* The title occupies the upper stage initially, then hands it over to the
+   photograph as it opens (without colliding with the plate). */
+.hero-title {
+    opacity: calc(1 - var(--q) * 1.6);
+    translate: 0 calc(var(--q) * -40px);
+}
+
+/* The sign-off line arrives late in the scrub, then holds. */
+.hero-caption {
+    opacity: clamp(0, calc((var(--p, 0) - 0.6) * 5), 1);
+    translate: 0 calc((1 - clamp(0, calc((var(--p, 0) - 0.6) * 5), 1)) * 40px);
+}
+
+/* The inset plate owns its own flex band below the headline; on scroll it
+   expands to the stage edges as the headline clears. */
+.hero-photo {
+    clip-path: inset(0 calc((1 - var(--q)) * 6%) calc((1 - var(--q)) * 4%));
+}
+
+.hero-photo img {
+    scale: calc(1.08 - var(--q) * 0.08);
+}
+
+.hero-title {
+    opacity: calc(1 - var(--q) * 1.4);
+    translate: 0 calc(var(--q) * -60px);
+}
+
+.hero-caption {
+    opacity: clamp(0, calc((var(--p, 0) - 0.55) * 4), 1);
 }

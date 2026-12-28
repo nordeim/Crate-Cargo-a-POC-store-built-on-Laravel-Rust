@@ -7,7 +7,10 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function openDrawerWithItem(page: Page, productName: string) {
     await page.goto('/');
-    await page.getByRole('button', { name: `Add ${productName} to crate` }).click();
+    await page
+        .locator('#goods')
+        .getByRole('button', { name: `Add ${productName} to crate` })
+        .click();
     await page
         .locator('#toasts > div')
         .filter({ hasText: 'added to your cart' })
@@ -20,11 +23,11 @@ async function openDrawerWithItem(page: Page, productName: string) {
 test('identical toasts always re-announce', async ({ page }) => {
     await page.goto('/');
 
-    await page.getByRole('button', { name: 'Add Enamel Camp Mug to crate' }).click();
+    await page.locator('#goods').getByRole('button', { name: 'Add Enamel Camp Mug to crate' }).click();
     await page.locator('#toasts > div').filter({ hasText: 'Enamel Camp Mug added to your cart.' }).last().waitFor();
 
     // The exact same product again: an identical message must still appear.
-    await page.getByRole('button', { name: 'Add Enamel Camp Mug to crate' }).click();
+    await page.locator('#goods').getByRole('button', { name: 'Add Enamel Camp Mug to crate' }).click();
     const same = page.locator('#toasts > div').filter({ hasText: 'Enamel Camp Mug added to your cart.' });
     await expect(same).toHaveCount(2);
 });

@@ -47,11 +47,7 @@ pub struct SignUp {
 /// and stay out of search indexes (audit F-14).
 #[laravel::auth::page(login)]
 pub async fn show_login() -> Page {
-    head::merge(
-        Head::new()
-            .title("Sign in")
-            .robots([Robots::NoIndex, Robots::Follow]),
-    );
+    head::merge(Head::new().title("Sign in").robots([Robots::NoIndex, Robots::Follow]));
 
     inertia::render("auth/Login", props! {})
 }

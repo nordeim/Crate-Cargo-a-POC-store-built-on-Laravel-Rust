@@ -27,7 +27,7 @@ test('registration signs the new account in', async ({ page }) => {
     const email = uniqueEmail();
     await register(page, email);
 
-    await expect(page.getByRole('link', { name: 'Orders' })).toBeVisible();
+    await expect(page.getByRole('navigation').getByRole('link', { name: 'Orders', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
 });
@@ -37,7 +37,7 @@ test('order history lists the orders this account placed', async ({ page }) => {
     await register(page, email);
 
     // Place one order while signed in.
-    await page.getByRole('button', { name: 'Add Enamel Camp Mug to crate' }).click();
+    await page.locator('#goods').getByRole('button', { name: 'Add Enamel Camp Mug to crate' }).click();
     const toast = page.locator('#toasts > div').filter({ hasText: 'added to your cart' }).last();
     await toast.getByRole('button', { name: 'View crate' }).click();
     await page.getByRole('dialog').getByRole('link', { name: 'Check out' }).click();
@@ -52,7 +52,7 @@ test('order history lists the orders this account placed', async ({ page }) => {
     await expect(page.getByText('saved to your account — find it any time under Orders')).toBeVisible();
 
     // History lists it; the receipt opens from there.
-    await page.getByRole('link', { name: 'Orders' }).click();
+    await page.getByRole('navigation').getByRole('link', { name: 'Orders', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible();
     await expect(page.getByText(`Signed in as ${email}`)).toBeVisible();
     const row = page.getByRole('link', { name: /^CC-/ });
@@ -95,7 +95,7 @@ test('a filled guest cart follows the person through login', async ({ page }) =>
 
     // Guest fills the crate.
     await page.goto('/');
-    await page.getByRole('button', { name: 'Add Field Notes No. 1 to crate' }).click();
+    await page.locator('#goods').getByRole('button', { name: 'Add Field Notes No. 1 to crate' }).click();
     await page
         .locator('#toasts > div')
         .filter({ hasText: 'added to your cart' })

@@ -45,9 +45,7 @@ pub fn configure() -> ApplicationBuilder {
             );
         })
         .with_routing(|routing, _| {
-            routing
-                .web(routes::web::routes)
-                .health("/up");
+            routing.web(routes::web::routes).health("/up");
         })
         .with_middleware(|middleware, config| {
             // Only proxies named in TRUSTED_PROXIES (comma-separated IPs or
