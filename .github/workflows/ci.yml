@@ -77,3 +77,87 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+    e2e:
+        name: E2E (Playwright)
+        runs-on: ubuntu-latest
+        needs: [rust, frontend]
+        services:
+            postgres:
+                image: postgres:17-alpine
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            # Override .cargo/config.toml's shared local build-dir for rust-cache...
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+            # Runtime config for the release binary (CI has no .env):
+            APP_KEY: base64:T0hJU0lTX05PVF9BX1JFQUxfQ0lLRV9USElTX0NJX09OTFk9
+            APP_ENV: local
+            APP_DEBUG: 'false'
+            SESSION_DRIVER: database
+            CACHE_STORE: database
+            QUEUE_CONNECTION: sync
+            SERVER_HOST: 0.0.0.0
+            SERVER_PORT: '8008'
+            PLAYWRIGHT_BASE_URL: http://127.0.0.1:8008
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@1.99
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  cache-on-failure: true
+
+            - name: Build release binary
+              run: cargo build --release
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - name: Install frontend dependencies
+              run: npm ci
+
+            - name: Build frontend assets
+              run: npm run build
+
+            - name: Migrate and seed
+              run: |
+                  ./target/release/crate-and-cargo migrate --force --no-interaction
+                  ./target/release/crate-and-cargo db:seed store --force --no-interaction
+
+            - name: Start backend
+              run: |
+                  nohup ./target/release/crate-and-cargo serve > backend.log 2>&1 &
+                  for i in $(seq 1 30); do
+                    curl -sf http://127.0.0.1:8008/up > /dev/null && break
+                    sleep 1
+                  done
+                  curl -sf http://127.0.0.1:8008/up > /dev/null || { cat backend.log; exit 1; }
+
+            - name: Install Playwright browser
+              run: npx playwright install --with-deps chromium
+
+            - name: Run E2E suite
+              run: npx playwright test
+
+            - name: Upload traces on failure
+              if: failure()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: playwright-traces
+                  path: test-results/
+                  retention-days: 7

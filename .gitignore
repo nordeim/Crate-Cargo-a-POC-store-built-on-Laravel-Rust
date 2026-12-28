@@ -112,3 +112,7 @@ desktop.ini
 /.toolchain/
 mock_redesign_sample/
 .agents/
+
+# --- Playwright E2E output (traces, screenshots, error contexts) ------------
+/test-results/
+/playwright-report/

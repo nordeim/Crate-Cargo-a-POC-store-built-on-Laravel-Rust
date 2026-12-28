@@ -34,7 +34,9 @@ const CRAFT: Record<string, Craft> = {
         ],
     },
     'enamel-camp-mug': {
-        color: '#b64619',
+        // Deepened from the sampled #b64619 to clear 4.5:1 against the
+        // light ink (axe measured 4.48 on the original).
+        color: '#a63d12',
         ink: light,
         blurb: '12 oz, rolled rim',
         facts: [
