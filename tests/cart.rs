@@ -643,3 +643,20 @@ async fn restoring_an_existing_line_at_zero_stock_removes_it_with_a_sold_out_fla
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_legacy_cart_import_retry_is_idempotent(app: Application) -> laravel::Result<()> {
+    let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+
+    // A session still carrying the legacy cart visits twice: the first
+    // request imports it, the second must not duplicate anything.
+    let legacy = session_cart(&[line(product.id, 2)]);
+
+    app.get("/cart").with_session(legacy.clone()).await.assert_ok();
+    app.get("/cart").with_session(legacy).await.assert_ok();
+
+    app.assert_database_has("cart_items", json!({ "product_id": product.id, "quantity": 2 }))
+        .await;
+
+    Ok(())
+}

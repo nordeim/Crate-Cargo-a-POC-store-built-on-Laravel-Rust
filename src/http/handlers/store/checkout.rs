@@ -9,10 +9,41 @@ use laravel::prelude::*;
 use crate::http::handlers::store::cart::{self, current_cart, lock_cart, product_id_i64};
 use crate::models::{CartItem, Order, OrderItem, Product, User};
 
-/// Session key holding the id of the order this session placed last. Order
-/// receipts are session-scoped: a stranger who guesses a sequential id gets a
-/// 404 instead of the customer's name and email.
-pub(crate) const PLACED_ORDER_KEY: &str = "placed_order_id";
+/// Session key holding the ids of the orders this session placed (most
+/// recent first, bounded — a guest who buys twice keeps both receipts).
+/// Order receipts are session-scoped: a stranger who guesses a sequential
+/// id gets a 404 instead of the customer's name and email.
+pub(crate) const PLACED_ORDERS_KEY: &str = "placed_order_ids";
+/// The scalar a guest's session used to hold. Read for compatibility so an
+/// old session's receipt keeps working; new placements write the set.
+const LEGACY_PLACED_ORDER_KEY: &str = "placed_order_id";
+const MAX_REMEMBERED_RECEIPTS: usize = 10;
+
+/// The stored key is scoped to the cart that placed the order: retries by
+/// the same cart map back to their order, while a key replayed from another
+/// session resolves to a different scope and places its own order instead
+/// of leaking the first session's receipt (audit H2/F-01).
+fn scoped_key(cart_id: u64, key: &str) -> String {
+    format!("{cart_id}:{key}")
+}
+
+/// The orders this session placed, newest last, bounded so a long-lived
+/// guest session cannot grow the payload without limit.
+fn remember_receipt(session: &Session, order_id: u64) -> laravel::Result<()> {
+    let mut ids: Vec<u64> = session.get(PLACED_ORDERS_KEY).unwrap_or_default();
+
+    if !ids.contains(&order_id) {
+        ids.push(order_id);
+
+        if ids.len() > MAX_REMEMBERED_RECEIPTS {
+            ids.remove(0);
+        }
+    }
+
+    session.put(PLACED_ORDERS_KEY, ids);
+
+    Ok(())
+}
 
 #[laravel::input]
 #[validate(anyone)]
@@ -98,11 +129,13 @@ pub async fn store(
         // this session, so concurrent checkouts serialise here.
         lock_cart(cart.id).await?;
 
-        // Retry safety: the key's unique index guarantees a repeat submit can
-        // only map back to the order its first attempt created.
+        // Retry safety, scoped to this cart: the unique index guarantees a
+        // repeat submit can only map back to the order its first attempt
+        // created — and another session replaying the same raw key resolves
+        // to a different scope and places its own order.
         if let Some(key) = &input.idempotency_key
             && let Some(order) = Order::query()
-                .filter(Order::idempotency_key.eq(key.clone()))
+                .filter(Order::idempotency_key.eq(scoped_key(cart.id, key)))
                 .first()
                 .await?
         {
@@ -135,12 +168,11 @@ pub async fn store(
 
         // Consume stock with conditional decrements in a consistent product
         // order. The row locks the UPDATE takes serialise concurrent buyers
-        // of the same last unit; a line that cannot be covered rolls the
-        // whole attempt back via the refunds below.
+        // of the same last unit. A line that cannot be covered aborts the
+        // whole attempt: the transaction's rollback undoes every decrement
+        // already made — no manual refund loop to drift out of sync.
         let mut ordered: Vec<&SnapshotLine> = snapshots.iter().collect();
         ordered.sort_by_key(|line| line.product_id);
-
-        let mut taken: Vec<(u64, i64)> = Vec::new();
 
         for line in &ordered {
             let id = product_id_i64(line.product_id);
@@ -153,16 +185,9 @@ pub async fn store(
                 .await?;
 
             if changed == 0 {
-                // Another buyer took the stock between our read and write.
-                // Refund what this attempt already took, then reject with the
-                // stock that is actually left.
-                for (taken_id, taken_quantity) in &taken {
-                    db::table("products")
-                        .filter(col("id").eq(product_id_i64(*taken_id)))
-                        .increment("stock", *taken_quantity)
-                        .await?;
-                }
-
+                // Another buyer took the stock between our read and write;
+                // reject with the stock that is actually left. The rollback
+                // refunds what this attempt already took.
                 let stock = Product::find(line.product_id).await?.map_or(0, |product| product.stock);
 
                 return Ok(CheckoutOutcome::Rejected(format!(
@@ -170,18 +195,33 @@ pub async fn store(
                     stock, line.product_name
                 )));
             }
-
-            taken.push((line.product_id, quantity));
         }
 
-        let order = create!(Order {
+        let order = match create!(Order {
             user_id,
             customer_name: input.customer_name.clone(),
             customer_email: input.customer_email.clone(),
             total_cents,
-            idempotency_key: input.idempotency_key.clone(),
+            idempotency_key: input.idempotency_key.as_ref().map(|key| scoped_key(cart.id, key)),
         })
-        .await?;
+        .await
+        {
+            Ok(order) => order,
+            // Unreachable in practice — the cart lock serialises retries —
+            // but if two attempts ever race the unique index, the loser
+            // re-queries instead of erroring: idempotency, not a 500.
+            Err(error) if db::is_unique_violation(&error) && input.idempotency_key.is_some() => {
+                let key = input.idempotency_key.as_ref().expect("checked above");
+                let order = Order::query()
+                    .filter(Order::idempotency_key.eq(scoped_key(cart.id, key)))
+                    .first()
+                    .await?
+                    .ok_or(error)?;
+
+                return Ok(CheckoutOutcome::Placed(order));
+            }
+            Err(error) => return Err(error),
+        };
 
         for line in &snapshots {
             create!(OrderItem {
@@ -209,7 +249,8 @@ pub async fn store(
     match outcome {
         CheckoutOutcome::Placed(order) => {
             session.forget(cart::CART_KEY);
-            session.put(PLACED_ORDER_KEY, order.id);
+            session.forget(LEGACY_PLACED_ORDER_KEY);
+            remember_receipt(&session, order.id)?;
             inertia::flash("toast", "Order placed. Thank you!")?;
 
             Ok(redirect!(self::show, &order))
@@ -227,16 +268,18 @@ pub async fn store(
 }
 
 pub async fn show(order: Order, session: Session, auth: Auth<User>) -> laravel::Result<Page> {
-    // A receipt renders for the session that placed it (guests) or for the
+    // A receipt renders for the session that placed it — any of the orders
+    // that session placed, not just the latest (audit F-08) — or for the
     // account that owns it (signed in, any session). Everyone else gets a
     // 404 — sequential ids leak nothing.
-    let placed: Option<u64> = session.get(PLACED_ORDER_KEY);
+    let placed: Vec<u64> = session.get(PLACED_ORDERS_KEY).unwrap_or_default();
+    let legacy: Option<u64> = session.get(LEGACY_PLACED_ORDER_KEY);
     let owned = match auth.user().await? {
         Some(user) => order.user_id == Some(user.id),
         None => false,
     };
 
-    if placed != Some(order.id) && !owned {
+    if !placed.contains(&order.id) && legacy != Some(order.id) && !owned {
         return Err(laravel::abort(404));
     }
 

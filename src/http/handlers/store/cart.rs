@@ -96,8 +96,11 @@ pub(crate) async fn current_cart(session: &Session) -> laravel::Result<Cart> {
 }
 
 /// One-time migration from the legacy session-stored cart: lines move into
-/// the database cart (the database wins where both exist), and the session
-/// copy is dropped so it can never overwrite database state again.
+/// the database cart (the database wins where both exist) inside ONE
+/// transaction, and only after it commits is the session copy dropped — a
+/// failure mid-import must never lose lines the customer still thinks they
+/// have. Retries are idempotent: the unique (cart, product) line key makes
+/// re-running the import land on the same state.
 async fn import_session_cart(session: &Session, cart: &Cart) -> laravel::Result<()> {
     let legacy: Vec<CartLine> = session.get(CART_KEY).unwrap_or_default();
 
@@ -105,39 +108,47 @@ async fn import_session_cart(session: &Session, cart: &Cart) -> laravel::Result<
         return Ok(());
     }
 
-    session.forget(CART_KEY);
+    db::transaction(async |_tx| -> laravel::Result<()> {
+        for line in legacy {
+            // Lines with impossible quantities cannot exist in the database
+            // cart (a CHECK constraint enforces 1..=99); skip them instead of
+            // inventing a quantity the customer never chose.
+            if !(1..=MAX_PER_LINE).contains(&line.quantity) {
+                continue;
+            }
 
-    for line in legacy {
-        // Lines with impossible quantities cannot exist in the database cart
-        // (a CHECK constraint enforces 1..=99); skip them instead of inventing
-        // a quantity the customer never chose.
-        if !(1..=MAX_PER_LINE).contains(&line.quantity) {
-            continue;
-        }
+            let quantity = line.quantity;
 
-        let quantity = line.quantity;
+            let exists = CartLineModel::query()
+                .filter(CartLineModel::cart_id.eq(cart.id))
+                .filter(CartLineModel::product_id.eq(line.product_id))
+                .exists()
+                .await?;
 
-        let exists = CartLineModel::query()
-            .filter(CartLineModel::cart_id.eq(cart.id))
-            .filter(CartLineModel::product_id.eq(line.product_id))
-            .exists()
-            .await?;
-
-        if !exists {
-            // A concurrent mutation may have created the line between the
-            // check and the insert; the database cart stays authoritative.
-            if let Err(error) = create!(CartLineModel {
-                cart_id: cart.id,
-                product_id: line.product_id,
-                quantity,
-            })
-            .await
-                && !db::is_unique_violation(&error)
-            {
-                return Err(error);
+            if !exists {
+                // A concurrent mutation may have created the line between
+                // the check and the insert; the database cart stays
+                // authoritative.
+                if let Err(error) = create!(CartLineModel {
+                    cart_id: cart.id,
+                    product_id: line.product_id,
+                    quantity,
+                })
+                .await
+                    && !db::is_unique_violation(&error)
+                {
+                    return Err(error);
+                }
             }
         }
-    }
+
+        Ok(())
+    })
+    .await?;
+
+    // Durable now: the session copy can go. Until this point, a failure left
+    // the source intact so the next request retries the migration.
+    session.forget(CART_KEY);
 
     Ok(())
 }
@@ -441,20 +452,14 @@ pub async fn update(
 
         let target = input.quantity.min(cap);
 
-        update!(line {
-            quantity: target
-        })
-        .await?;
+        update!(line { quantity: target }).await?;
 
         Ok(Some(target))
     })
     .await?;
 
     if applied.is_some_and(|target| target < input.quantity) {
-        inertia::flash(
-            "toast",
-            format!("Stock changed — set to the {cap} we can pack."),
-        )?;
+        inertia::flash("toast", format!("Stock changed — set to the {cap} we can pack."))?;
     }
 
     Ok(Redirect::back())

@@ -594,8 +594,12 @@ async fn a_repeated_checkout_with_the_same_idempotency_key_returns_the_original_
     let order = Order::query().first().await?.expect("first checkout places an order");
     first.assert_redirect_to(format!("/orders/{}", order.id));
 
-    app.assert_database_has("orders", json!({ "id": order.id, "idempotency_key": "attempt-123" }))
-        .await;
+    let stored = Order::query().first().await?.expect("order row");
+    let stored_key = stored.idempotency_key.expect("scoped key");
+    assert!(
+        stored_key.ends_with(":attempt-123"),
+        "key is cart-scoped, got {stored_key}"
+    );
 
     // The retry — a double-click or a lost response — cannot place a second
     // order: the unique key routes it back to the first.
@@ -670,6 +674,142 @@ async fn a_name_with_control_characters_is_rejected_without_a_server_error(app: 
 
     app.assert_database_count("orders", 0).await;
     app.assert_database_count("order_items", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_replayed_key_from_another_session_places_a_new_order_not_theirs(app: Application) -> laravel::Result<()> {
+    let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+
+    // Session A checks out with a key.
+    app.post("/checkout")
+        .from("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .form(valid_form_with_key("leaked"))
+        .await
+        .assert_redirect();
+
+    let first = Order::query().first().await?.expect("first order");
+
+    // Session B replays the same raw key with its own cart and details.
+    let replay = app
+        .post("/checkout")
+        .from("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .form(json!({
+            "customer_name": "Eve",
+            "customer_email": "eve@example.com",
+            "idempotency_key": "leaked",
+        }))
+        .await;
+
+    let location = replay.header("location").expect("redirect").to_owned();
+    assert!(
+        !location.contains(&format!("/orders/{}", first.id)),
+        "replay was routed to the first session's receipt: {location}"
+    );
+
+    // B placed their OWN order — the key alone is not a capability.
+    app.assert_database_count("orders", 2).await;
+    let second = Order::query()
+        .order_by(Order::id.desc())
+        .first()
+        .await?
+        .expect("own order");
+    assert_ne!(first.id, second.id);
+    assert_eq!(second.customer_email, "eve@example.com");
+
+    // And B's session can read only their own receipt.
+    let receipt = app
+        .get(format!("/orders/{}", first.id))
+        .with_cookies_from(&replay)
+        .await;
+    receipt.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn concurrent_same_cart_retries_place_exactly_one_order(app: Application) -> laravel::Result<()> {
+    let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+
+    // One warm session, one cart, then two checkouts fired at the same time
+    // with the same key — a double-click that races to the server.
+    let opened = app
+        .get("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .await;
+
+    let first = app
+        .post("/checkout")
+        .from("/cart")
+        .with_cookies_from(&opened)
+        .form(valid_form_with_key("raced"));
+    let second = app
+        .post("/checkout")
+        .from("/cart")
+        .with_cookies_from(&opened)
+        .form(valid_form_with_key("raced"));
+
+    let (a, b) = tokio::join!(first, second);
+
+    let orders = Order::query().get().await?;
+    assert_eq!(orders.len(), 1, "both attempts must map to one order");
+
+    // Whichever attempt won, the loser is an idempotent retry: a redirect to
+    // the same receipt, never a second order and never a server error.
+    let order_id = orders[0].id;
+    let a_loc = a.header("location").expect("redirect").to_owned();
+    let b_loc = b.header("location").expect("redirect").to_owned();
+    assert!(a_loc.contains(&format!("/orders/{order_id}")), "attempt A -> {a_loc}");
+    assert!(b_loc.contains(&format!("/orders/{order_id}")), "attempt B -> {b_loc}");
+
+    app.assert_database_has("products", json!({ "id": product.id, "stock": 9 }))
+        .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_guest_who_buys_twice_can_still_open_the_first_receipt(app: Application) -> laravel::Result<()> {
+    let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
+
+    let first = app
+        .post("/checkout")
+        .from("/cart")
+        .with_session(session_cart(&[line(product.id, 1)]))
+        .form(valid_form_with_key("one"))
+        .await;
+    let first_order = Order::query().first().await?.expect("first order");
+
+    // The first checkout cleared the cart — re-add and buy again.
+    app.post(format!("/cart/items/{}", product.slug))
+        .from("/cart")
+        .with_cookies_from(&first)
+        .await
+        .assert_redirect();
+
+    let second = app
+        .post("/checkout")
+        .from("/cart")
+        .with_cookies_from(&first)
+        .form(valid_form_with_key("two"))
+        .await;
+    let second_order = Order::query()
+        .order_by(Order::id.desc())
+        .first()
+        .await?
+        .expect("second order");
+    assert_ne!(first_order.id, second_order.id);
+
+    // The FIRST receipt stays reachable in the same session.
+    app.get(format!("/orders/{}", first_order.id))
+        .with_cookies_from(&second)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Store/Order");
 
     Ok(())
 }
