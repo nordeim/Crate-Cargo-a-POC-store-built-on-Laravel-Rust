@@ -13,8 +13,8 @@ name = "app"
 # Only the features the app uses: PostgreSQL database, database-backed
 # cache/queue/session. `redis` and `sqs` were scaffold defaults the POC never
 # wired up; dropping them keeps the dependency and review surface smaller.
-laravel-rust = { version = "0.4", features = ["database-postgres"] }
-mimalloc = "0.1"
+laravel-rust = { version = "0.5", features = ["database-postgres"] }
+mimalloc = "3.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
