@@ -36,10 +36,7 @@ async fn r1_restore_sold_out_existing_line_is_not_a_500(app: Application) -> lar
 
     // Seed the database cart through the legacy import path, warm it up, then
     // restore an existing line at zero stock.
-    let seeded = app
-        .get("/cart")
-        .with_session(session_cart(&[cart_line(p.id, 2)]))
-        .await;
+    let seeded = app.get("/cart").with_session(session_cart(&[cart_line(p.id, 2)])).await;
 
     app.post("/cart/items/mug/restore")
         .from("/cart")
@@ -102,8 +99,12 @@ async fn r3_quantity_can_be_lowered_after_stock_drops(app: Application) -> larav
     let mut p = product(10).await?;
     update!(p { stock: 3 }).await?;
 
-    let seeded = app.get("/cart").with_session(session_cart(&[cart_line(p.id, 10)])).await;
-    app.assert_database_has("cart_items", json!({"product_id": p.id, "quantity": 10})).await;
+    let seeded = app
+        .get("/cart")
+        .with_session(session_cart(&[cart_line(p.id, 10)]))
+        .await;
+    app.assert_database_has("cart_items", json!({"product_id": p.id, "quantity": 10}))
+        .await;
 
     app.post("/cart/items/mug/update")
         .from("/cart")
@@ -113,7 +114,8 @@ async fn r3_quantity_can_be_lowered_after_stock_drops(app: Application) -> larav
         .assert_redirect();
 
     // Clamped to the cap: 10 → 3 in one press, checkout unblocked.
-    app.assert_database_has("cart_items", json!({"product_id": p.id, "quantity": 3})).await;
+    app.assert_database_has("cart_items", json!({"product_id": p.id, "quantity": 3}))
+        .await;
 
     Ok(())
 }
@@ -147,7 +149,10 @@ async fn r5_forwarded_host_from_an_untrusted_client_is_ignored(app: Application)
         .await;
 
     let body = res.text();
-    assert!(!body.contains("evil.example"), "canonical/OG URLs follow a client-supplied host");
+    assert!(
+        !body.contains("evil.example"),
+        "canonical/OG URLs follow a client-supplied host"
+    );
 
     Ok(())
 }
@@ -221,15 +226,22 @@ async fn r8_guests_keep_access_to_their_previous_receipts(app: Application) -> l
         .with_cookies_from(&first)
         .form(json!({"customer_name":"Ada","customer_email":"ada@example.com","idempotency_key":"two"}))
         .await;
-    let second_order = Order::query().order_by(Order::id.desc()).first().await?.expect("second order");
+    let second_order = Order::query()
+        .order_by(Order::id.desc())
+        .first()
+        .await?
+        .expect("second order");
     assert_ne!(first_order.id, second_order.id);
-    assert!(second.header("location").is_some(), "second purchase redirected to a receipt");
+    assert!(
+        second.header("location").is_some(),
+        "second purchase redirected to a receipt"
+    );
 
-    let receipt = app.get(format!("/orders/{}", first_order.id)).with_cookies_from(&second).await;
-    receipt
-        .assert_ok()
-        .assert_inertia()
-        .component("Store/Order");
+    let receipt = app
+        .get(format!("/orders/{}", first_order.id))
+        .with_cookies_from(&second)
+        .await;
+    receipt.assert_ok().assert_inertia().component("Store/Order");
 
     Ok(())
 }
@@ -247,10 +259,16 @@ async fn r9_receipt_props_do_not_leak_the_idempotency_key(app: Application) -> l
         .form(json!({"customer_name":"Ada","customer_email":"ada@example.com","idempotency_key":"secret-key"}))
         .await;
 
-    let receipt = app.get(placed.header("location").expect("receipt url").trim_start_matches('/')).with_cookies_from(&placed).await;
+    let receipt = app
+        .get(placed.header("location").expect("receipt url").trim_start_matches('/'))
+        .with_cookies_from(&placed)
+        .await;
     let body = receipt.text();
 
-    assert!(!body.contains("secret-key"), "the idempotency key is serialized to the receipt");
+    assert!(
+        !body.contains("secret-key"),
+        "the idempotency key is serialized to the receipt"
+    );
 
     Ok(())
 }

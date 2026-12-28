@@ -6,6 +6,7 @@ use laravel::prelude::*;
 use laravel::rate_limit::Limit;
 
 use crate::http::handlers::store::cart;
+use crate::http::handlers::store::products;
 use crate::models::User;
 
 /// Guests sign in with email and password. The password is `Password`, not
@@ -28,7 +29,10 @@ pub struct Login {
 #[laravel::input]
 #[validate(anyone)]
 pub struct SignUp {
-    #[validate(required, max_length(255))]
+    // Same defence checkout has: control and format characters (NUL, C1,
+    // bidi overrides...) break PostgreSQL text and smuggle invisible
+    // content — a persisted display name must reject them.
+    #[validate(required, max_length(255), not_regex(r"[\p{Cc}\p{Cf}]"))]
     name: String,
     #[transform(lowercase)]
     #[validate(required, email, unique(User::email))]
@@ -57,7 +61,9 @@ pub async fn login(session: Session, auth: Auth<User>, Valid(form): Valid<Login>
 
     cart::rekey_cart(&session, &old_session).await?;
 
-    Ok(Redirect::to("/"))
+    // Back to the page the guest was trying to reach (stored when
+    // Authenticate bounced them); new arrivals land on the catalog.
+    Ok(Redirect::intended(products::index, ()))
 }
 
 pub async fn show_register() -> Page {

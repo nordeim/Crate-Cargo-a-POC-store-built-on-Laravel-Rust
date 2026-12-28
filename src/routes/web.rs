@@ -20,11 +20,15 @@ pub fn routes(route: &mut Router) {
     route.get("/orders/{order}", checkout::show);
 
     // Guest-only pages: signed-in visitors are sent to "/" instead.
+    // Registration is throttled like login: account creation hashes a
+    // password on every attempt, so it must not be free.
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", auth::show_login);
         route.post("/login", auth::login);
         route.get("/register", auth::show_register);
-        route.post("/register", auth::register);
+        route
+            .post("/register", auth::register)
+            .middleware(Throttle::per_minute(5).bucket("register"));
     });
 
     route.post("/logout", auth::logout);
