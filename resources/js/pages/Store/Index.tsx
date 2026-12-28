@@ -1,5 +1,4 @@
-import { Head } from '@inertiajs/react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import ProductCard from '../../components/ProductCard';
 import StoreLayout from '../../components/StoreLayout';
@@ -22,8 +21,13 @@ const DEFAULTS: Filters = { query: '', sort: 'featured', inStock: false };
 /**
  * Filters live in the URL (?q= &sort= &stock=) so Back/Forward and shared
  * links restore the exact catalog view instead of resetting to defaults.
+ * The initial state is SSR-safe: the server render (and hydration) starts
+ * from the defaults, and the URL is parsed after mount — parsing during
+ * the first render would both crash Node and mismatch the server HTML.
  */
 function filtersFromUrl(): Filters {
+    if (typeof window === 'undefined') return DEFAULTS;
+
     const params = new URLSearchParams(window.location.search);
     const sort = params.get('sort');
 
@@ -51,7 +55,12 @@ function applyFilters(filters: Filters) {
 }
 
 export default function Index({ products }: Props) {
-    const [filters, setFilters] = useState<Filters>(filtersFromUrl);
+    const [filters, setFilters] = useState<Filters>(DEFAULTS);
+
+    // Re-read the URL after mount so deep-linked filter views restore.
+    useEffect(() => {
+        setFilters(filtersFromUrl());
+    }, []);
 
     const visible = useMemo(() => {
         const needle = filters.query.trim().toLowerCase();
@@ -82,7 +91,6 @@ export default function Index({ products }: Props) {
 
     return (
         <>
-            <Head title="Goods · Crate & Cargo" />
             <section aria-label="Storefront" className="relative isolate overflow-hidden bg-navy text-bone">
                 <img
                     src="/images/hero.webp"

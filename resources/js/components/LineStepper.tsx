@@ -59,7 +59,7 @@ export default function LineStepper({ item, onRemove }: LineStepperProps) {
         setError(null);
         setQuantity(next);
         router.post(
-            `/cart/items/${item.product_id}/update`,
+            `/cart/items/${item.slug}/update`,
             { quantity: next },
             {
                 preserveScroll: true,

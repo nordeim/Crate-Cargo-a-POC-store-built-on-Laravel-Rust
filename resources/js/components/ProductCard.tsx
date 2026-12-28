@@ -52,7 +52,7 @@ export default function ProductCard({ product, index, lead = false }: ProductCar
                     {soldOut ? (
                         <StockBadge stock={product.stock} />
                     ) : (
-                        <AddToCartForm productId={product.id} compact label={`Add ${product.name} to crate`} />
+                        <AddToCartForm slug={product.slug} compact label={`Add ${product.name} to crate`} />
                     )}
                 </div>
             </div>

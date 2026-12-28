@@ -36,8 +36,9 @@ COPY vite.config.ts tsconfig.json ./
 COPY resources ./resources
 COPY public ./public
 
-# vite.config.ts copies public/* (fonts, images) into the build output.
-RUN npm run build
+# vite.config.ts copies public/* (fonts, images) into the build output;
+# build:ssr additionally writes the Inertia SSR bundle to bootstrap/ssr/.
+RUN npm run build:ssr
 
 # ---------------------------------------------------------------------------
 # Stage 2/3 — backend binary
@@ -68,13 +69,21 @@ ARG APP_DIR=/app/crate-Cargo-a-POC-store-built-on-Laravel-Rust
 
 # Runtime essentials only: ss (iproute2) and setsid (util-linux) are used by
 # the start script; curl health-checks the backend; ca-certificates for any
-# outbound TLS. No compilers, editors, SSH or package managers' caches.
+# outbound TLS. Node.js runs the Inertia SSR server when INERTIA_SSR=true.
+# No compilers, editors, SSH or package managers' caches.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
         iproute2 \
         util-linux \
+        xz-utils \
     && rm -rf /var/lib/apt/lists/*
+
+# Node.js v24 (runtime for the Inertia SSR server).
+RUN curl -fsSL https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz -o /tmp/node.tar.xz \
+    && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 \
+    && rm /tmp/node.tar.xz \
+    && node --version
 
 # Rootless app user, mirroring the host's pete (uid=1000, gid=1000).
 RUN groupadd -g 1000 pete \
@@ -85,9 +94,11 @@ RUN mkdir -p "$APP_DIR"
 WORKDIR $APP_DIR
 
 # Binary from the server stage; assets from the web stage; runtime files the
-# backend serves (Inertia app.html, self-hosted fonts, product images).
+# backend serves (Inertia app.html, self-hosted fonts, product images) and
+# the SSR bundle the start script launches next to it.
 COPY --from=server /app/target/release/crate-and-cargo ./crate-and-cargo
 COPY --from=web /app/public ./public
+COPY --from=web /app/bootstrap ./bootstrap
 COPY resources/views ./resources/views
 COPY .env.example ./.env.example
 COPY docker/start-application-services.container.sh /usr/local/bin/start-application-services.sh
@@ -95,8 +106,10 @@ RUN chmod +x /usr/local/bin/start-application-services.sh \
     && chown -R pete:pete "$APP_DIR"
 
 # The backend binds 0.0.0.0 inside the container so the published port works.
+# INERTIA_SSR=true makes the start script run the SSR server too.
 ENV SERVER_HOST=0.0.0.0
 ENV DATABASE_URL=postgres://postgres@127.0.0.1:5433/laravel
+ENV INERTIA_SSR=true
 
 USER pete
 

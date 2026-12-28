@@ -30,9 +30,9 @@ async fn create_product(name: &str, slug: &str, price_cents: i64, stock: u32) ->
 #[laravel::test]
 async fn adding_a_product_creates_a_cart_line(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 5).await?;
-    let origin = format!("/products/{}", product.id);
+    let origin = format!("/products/{}", product.slug);
 
-    app.post(format!("/cart/items/{}", product.id))
+    app.post(format!("/cart/items/{}", product.slug))
         .from(&origin)
         .await
         .assert_redirect_back();
@@ -47,7 +47,7 @@ async fn adding_a_product_creates_a_cart_line(app: Application) -> laravel::Resu
 async fn adding_the_same_product_again_increments_its_quantity(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 5).await?;
 
-    app.post(format!("/cart/items/{}", product.id))
+    app.post(format!("/cart/items/{}", product.slug))
         .from("/cart")
         .with_session(session_cart(&[line(product.id, 1)]))
         .await
@@ -62,9 +62,9 @@ async fn adding_the_same_product_again_increments_its_quantity(app: Application)
 #[laravel::test]
 async fn adding_a_product_flashes_a_confirmation_and_updates_the_shared_count(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 5).await?;
-    let origin = format!("/products/{}", product.id);
+    let origin = format!("/products/{}", product.slug);
 
-    app.post(format!("/cart/items/{}", product.id))
+    app.post(format!("/cart/items/{}", product.slug))
         .from(&origin)
         .follow_redirects()
         .await
@@ -80,10 +80,10 @@ async fn adding_a_product_flashes_a_confirmation_and_updates_the_shared_count(ap
 #[laravel::test]
 async fn adding_a_sold_out_product_is_blocked(app: Application) -> laravel::Result<()> {
     let product = create_product("Desk Brush", "desk-brush", 1800, 0).await?;
-    let origin = format!("/products/{}", product.id);
+    let origin = format!("/products/{}", product.slug);
 
     let response = app
-        .post(format!("/cart/items/{}", product.id))
+        .post(format!("/cart/items/{}", product.slug))
         .from(&origin)
         .follow_redirects()
         .await;
@@ -105,7 +105,7 @@ async fn adding_at_the_stock_ceiling_is_blocked(app: Application) -> laravel::Re
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 2).await?;
 
     let response = app
-        .post(format!("/cart/items/{}", product.id))
+        .post(format!("/cart/items/{}", product.slug))
         .from("/cart")
         .with_session(session_cart(&[line(product.id, 2)]))
         .follow_redirects()
@@ -128,7 +128,7 @@ async fn adding_at_the_hard_cap_of_99_is_blocked_even_with_deep_stock(app: Appli
     // 99 is the ceiling for every quantity path; deep stock must not lift it.
     let product = create_product("Warehouse Mug", "warehouse-mug", 2400, 200).await?;
 
-    app.post(format!("/cart/items/{}", product.id))
+    app.post(format!("/cart/items/{}", product.slug))
         .from("/cart")
         .with_session(session_cart(&[line(product.id, 99)]))
         .follow_redirects()
@@ -145,7 +145,7 @@ async fn adding_at_the_hard_cap_of_99_is_blocked_even_with_deep_stock(app: Appli
 
 #[laravel::test]
 async fn adding_a_missing_product_returns_404(app: Application) {
-    app.post("/cart/items/999999999").from("/").await.assert_not_found();
+    app.post("/cart/items/no-such-slug").from("/").await.assert_not_found();
 }
 
 #[laravel::test]
@@ -159,11 +159,11 @@ async fn concurrent_adds_to_one_cart_are_not_lost(app: Application) -> laravel::
     let opened = app.get("/").await;
 
     let first = app
-        .post(format!("/cart/items/{}", product.id))
+        .post(format!("/cart/items/{}", product.slug))
         .from("/")
         .with_cookies_from(&opened);
     let second = app
-        .post(format!("/cart/items/{}", product.id))
+        .post(format!("/cart/items/{}", product.slug))
         .from("/")
         .with_cookies_from(&opened);
 
@@ -285,7 +285,7 @@ async fn show_clears_the_cart_when_every_product_was_deleted(app: Application) -
 async fn updating_a_line_sets_its_quantity(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
 
-    app.post(format!("/cart/items/{}/update", product.id))
+    app.post(format!("/cart/items/{}/update", product.slug))
         .from("/cart")
         .with_session(session_cart(&[line(product.id, 1)]))
         .form(json!({ "quantity": 4 }))
@@ -302,7 +302,7 @@ async fn updating_a_line_sets_its_quantity(app: Application) -> laravel::Result<
 async fn updating_a_line_accepts_the_stock_ceiling(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 3).await?;
 
-    app.post(format!("/cart/items/{}/update", product.id))
+    app.post(format!("/cart/items/{}/update", product.slug))
         .from("/cart")
         .with_session(session_cart(&[line(product.id, 1)]))
         .form(json!({ "quantity": 3 }))
@@ -327,7 +327,7 @@ async fn updating_rejects_quantities_outside_the_allowed_range(app: Application)
         .await;
 
     for quantity in [0, 100, -1] {
-        app.post(format!("/cart/items/{}/update", product.id))
+        app.post(format!("/cart/items/{}/update", product.slug))
             .from("/cart")
             .with_cookies_from(&opened)
             .form(json!({ "quantity": quantity }))
@@ -350,7 +350,7 @@ async fn updating_rejects_a_quantity_above_the_live_stock(app: Application) -> l
         .with_session(session_cart(&[line(product.id, 1)]))
         .await;
 
-    app.post(format!("/cart/items/{}/update", product.id))
+    app.post(format!("/cart/items/{}/update", product.slug))
         .from("/cart")
         .with_cookies_from(&opened)
         .form(json!({ "quantity": 4 }))
@@ -372,7 +372,7 @@ async fn updating_rejects_a_quantity_that_is_not_a_number(app: Application) -> l
         .with_session(session_cart(&[line(product.id, 2)]))
         .await;
 
-    app.post(format!("/cart/items/{}/update", product.id))
+    app.post(format!("/cart/items/{}/update", product.slug))
         .from("/cart")
         .with_cookies_from(&opened)
         .form(json!({ "quantity": "abc" }))
@@ -390,7 +390,7 @@ async fn updating_a_line_that_is_not_in_the_cart_flashes_an_error(app: Applicati
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
 
     let response = app
-        .post(format!("/cart/items/{}/update", product.id))
+        .post(format!("/cart/items/{}/update", product.slug))
         .from("/cart")
         .form(json!({ "quantity": 2 }))
         .follow_redirects()
@@ -409,7 +409,7 @@ async fn updating_a_line_that_is_not_in_the_cart_flashes_an_error(app: Applicati
 
 #[laravel::test]
 async fn updating_a_missing_product_returns_404(app: Application) {
-    app.post("/cart/items/999999999/update")
+    app.post("/cart/items/no-such-slug/update")
         .from("/cart")
         .form(json!({ "quantity": 1 }))
         .await
@@ -421,7 +421,7 @@ async fn removing_a_line_keeps_the_other_lines(app: Application) -> laravel::Res
     let mug = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
     let brush = create_product("Desk Brush", "desk-brush", 1800, 4).await?;
 
-    app.post(format!("/cart/items/{}/remove", brush.id))
+    app.post(format!("/cart/items/{}/remove", brush.slug))
         .from("/cart")
         .with_session(session_cart(&[line(mug.id, 1), line(brush.id, 2)]))
         .await
@@ -439,7 +439,7 @@ async fn removing_a_line_keeps_the_other_lines(app: Application) -> laravel::Res
 async fn removing_the_last_line_empties_the_cart(app: Application) -> laravel::Result<()> {
     let product = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
 
-    app.post(format!("/cart/items/{}/remove", product.id))
+    app.post(format!("/cart/items/{}/remove", product.slug))
         .from("/cart")
         .with_session(session_cart(&[line(product.id, 2)]))
         .await
@@ -456,7 +456,7 @@ async fn removing_a_line_that_is_not_in_the_cart_is_harmless(app: Application) -
     let mug = create_product("Enamel Camp Mug", "enamel-camp-mug", 2400, 10).await?;
     let brush = create_product("Desk Brush", "desk-brush", 1800, 4).await?;
 
-    app.post(format!("/cart/items/{}/remove", brush.id))
+    app.post(format!("/cart/items/{}/remove", brush.slug))
         .from("/cart")
         .with_session(session_cart(&[line(mug.id, 1)]))
         .await
@@ -470,7 +470,7 @@ async fn removing_a_line_that_is_not_in_the_cart_is_harmless(app: Application) -
 
 #[laravel::test]
 async fn removing_a_missing_product_returns_404(app: Application) {
-    app.post("/cart/items/999999999/remove")
+    app.post("/cart/items/no-such-slug/remove")
         .from("/cart")
         .await
         .assert_not_found();
@@ -502,7 +502,7 @@ async fn restoring_a_removed_line_recreates_it_at_its_previous_quantity(app: App
         .with_session(session_cart(&[line(product.id, 3)]))
         .await;
 
-    app.post(format!("/cart/items/{}/remove", product.id))
+    app.post(format!("/cart/items/{}/remove", product.slug))
         .from("/cart")
         .with_cookies_from(&opened)
         .await
@@ -510,7 +510,7 @@ async fn restoring_a_removed_line_recreates_it_at_its_previous_quantity(app: App
 
     app.assert_database_count("cart_items", 0).await;
 
-    app.post(format!("/cart/items/{}/restore", product.id))
+    app.post(format!("/cart/items/{}/restore", product.slug))
         .from("/cart")
         .with_cookies_from(&opened)
         .form(json!({ "quantity": 3 }))
@@ -532,7 +532,7 @@ async fn restoring_clamps_to_live_stock_when_it_dropped_after_the_removal(app: A
         .with_session(session_cart(&[line(product.id, 4)]))
         .await;
 
-    app.post(format!("/cart/items/{}/remove", product.id))
+    app.post(format!("/cart/items/{}/remove", product.slug))
         .from("/cart")
         .with_cookies_from(&opened)
         .await
@@ -542,7 +542,7 @@ async fn restoring_clamps_to_live_stock_when_it_dropped_after_the_removal(app: A
     // can actually be packed, never more.
     update!(product { stock: 2 }).await?;
 
-    app.post(format!("/cart/items/{}/restore", product.id))
+    app.post(format!("/cart/items/{}/restore", product.slug))
         .from("/cart")
         .with_cookies_from(&opened)
         .form(json!({ "quantity": 4 }))
@@ -564,7 +564,7 @@ async fn restoring_a_line_that_still_exists_sets_its_quantity(app: Application) 
         .with_session(session_cart(&[line(product.id, 1)]))
         .await;
 
-    app.post(format!("/cart/items/{}/restore", product.id))
+    app.post(format!("/cart/items/{}/restore", product.slug))
         .from("/cart")
         .with_cookies_from(&opened)
         .form(json!({ "quantity": 5 }))

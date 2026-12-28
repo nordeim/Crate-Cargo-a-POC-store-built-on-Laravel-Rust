@@ -1,7 +1,7 @@
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-#[model]
+#[model(route_key = "slug")]
 pub struct Product {
     pub id: u64,
     pub name: String,

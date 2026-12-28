@@ -173,7 +173,26 @@ if ! "$PG_BIN_DIR/psql" -h 127.0.0.1 -p "$PG_PORT" -U postgres \
 fi
 
 # ---------------------------------------------------------------------------
-# Step 2: Migrations + seed (both idempotent), then start Rust backend
+# Step 2: Inertia SSR server (before the backend, which probes it once at
+# startup). Non-fatal — the backend falls back to client-side rendering if
+# this process is missing or dies.
+# ---------------------------------------------------------------------------
+if grep -q "^INERTIA_SSR=true" "$APP_DIR/.env" 2>/dev/null && [ -f "$APP_DIR/bootstrap/ssr/app.js" ]; then
+    log "Starting Inertia SSR server on port 13714..."
+    setsid env NODE_ENV=production \
+        node "$APP_DIR/bootstrap/ssr/app.js" > "$APP_DIR/.toolchain/ssr.log" 2>&1 < /dev/null &
+    sleep 2
+    if curl -sf -o /dev/null --max-time 3 http://127.0.0.1:13714/404; then
+        log "Inertia SSR server is up."
+    else
+        log "WARNING: Inertia SSR server did not answer; the backend will render on the client." >&2
+    fi
+else
+    log "INERTIA_SSR not enabled or bundle missing; rendering on the client."
+fi
+
+# ---------------------------------------------------------------------------
+# Step 3: Migrations + seed (both idempotent), then start Rust backend
 # ---------------------------------------------------------------------------
 export DATABASE_URL="${DATABASE_URL:-postgres://postgres@127.0.0.1:${PG_PORT}/laravel}"
 
@@ -183,6 +202,9 @@ log "Running migrations (idempotent)..."
 log "Seeding catalog (idempotent; returns early if products exist)..."
 "$BACKEND_BIN" db:seed store --force --no-interaction
 
+# ---------------------------------------------------------------------------
+# Step 4: Start Rust backend
+# ---------------------------------------------------------------------------
 log "Starting Rust backend on port ${BACKEND_PORT}..."
 setsid env \
     SERVER_HOST="${SERVER_HOST:-0.0.0.0}" \

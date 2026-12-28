@@ -10,7 +10,7 @@ interface Props {}
 
 /** A removed line kept for one-click restore: which product, how many. */
 interface Removed {
-    product_id: number;
+    slug: string;
     name: string;
     quantity: number;
 }
@@ -27,14 +27,14 @@ export default function Cart(_props: Props) {
     const [removed, setRemoved] = useState<Removed | null>(null);
 
     const remove = (item: CartItem) => {
-        setRemoved({ product_id: item.product_id, name: item.name, quantity: item.quantity });
-        router.post(`/cart/items/${item.product_id}/remove`, {}, { preserveScroll: true, preserveState: true });
+        setRemoved({ slug: item.slug, name: item.name, quantity: item.quantity });
+        router.post(`/cart/items/${item.slug}/remove`, {}, { preserveScroll: true, preserveState: true });
     };
 
     const restore = () => {
         if (removed) {
             router.post(
-                `/cart/items/${removed.product_id}/restore`,
+                `/cart/items/${removed.slug}/restore`,
                 { quantity: removed.quantity },
                 { preserveScroll: true, preserveState: true },
             );

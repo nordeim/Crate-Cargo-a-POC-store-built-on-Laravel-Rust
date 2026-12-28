@@ -110,6 +110,7 @@ jobs:
             QUEUE_CONNECTION: sync
             SERVER_HOST: 0.0.0.0
             SERVER_PORT: '8008'
+            INERTIA_SSR: 'true'
             PLAYWRIGHT_BASE_URL: http://127.0.0.1:8008
         steps:
             - uses: actions/checkout@v7
@@ -131,16 +132,22 @@ jobs:
             - name: Install frontend dependencies
               run: npm ci
 
-            - name: Build frontend assets
-              run: npm run build
+            - name: Build frontend assets (client + SSR)
+              run: npm run build:ssr
 
             - name: Migrate and seed
               run: |
                   ./target/release/crate-and-cargo migrate --force --no-interaction
                   ./target/release/crate-and-cargo db:seed store --force --no-interaction
 
-            - name: Start backend
+            - name: Start SSR server and backend
               run: |
+                  # The backend probes the SSR server once at startup, so the
+                  # SSR server must come up first.
+                  nohup node bootstrap/ssr/app.js > ssr.log 2>&1 &
+                  sleep 2
+                  curl -sf -o /dev/null --max-time 5 http://127.0.0.1:13714/404 \
+                    || { cat ssr.log; echo 'SSR server failed to start'; exit 1; }
                   nohup ./target/release/crate-and-cargo serve > backend.log 2>&1 &
                   for i in $(seq 1 30); do
                     curl -sf http://127.0.0.1:8008/up > /dev/null && break

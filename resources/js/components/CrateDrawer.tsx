@@ -13,7 +13,7 @@ interface CrateDrawerProps {
 
 /** A removed line kept for one-click restore: which product, how many. */
 interface Removed {
-    product_id: number;
+    slug: string;
     name: string;
     quantity: number;
 }
@@ -52,12 +52,12 @@ export default function CrateDrawer({ open, cart, onClose }: CrateDrawerProps) {
     };
 
     const remove = (item: CartItem) => {
-        setRemoved({ product_id: item.product_id, name: item.name, quantity: item.quantity });
-        post(`/cart/items/${item.product_id}/remove`, {});
+        setRemoved({ slug: item.slug, name: item.name, quantity: item.quantity });
+        post(`/cart/items/${item.slug}/remove`, {});
     };
 
     const restore = () => {
-        if (removed) post(`/cart/items/${removed.product_id}/restore`, { quantity: removed.quantity });
+        if (removed) post(`/cart/items/${removed.slug}/restore`, { quantity: removed.quantity });
         setRemoved(null);
     };
 

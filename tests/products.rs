@@ -75,7 +75,7 @@ async fn show_renders_the_product_props(app: Application) -> laravel::Result<()>
     })
     .await?;
 
-    app.get(format!("/products/{}", product.id))
+    app.get(format!("/products/{}", product.slug))
         .await
         .assert_ok()
         .assert_inertia()
@@ -94,7 +94,7 @@ async fn show_renders_the_product_props(app: Application) -> laravel::Result<()>
 
 #[laravel::test]
 async fn show_returns_404_for_a_missing_product(app: Application) {
-    app.get("/products/999999999").await.assert_not_found();
+    app.get("/products/no-such-slug").await.assert_not_found();
 }
 
 #[laravel::test]

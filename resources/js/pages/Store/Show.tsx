@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { type ReactNode } from 'react';
 
 import AddToCartForm from '../../components/AddToCartForm';
@@ -22,7 +22,6 @@ export default function Show({ product }: Props) {
 
     return (
         <>
-            <Head title={`${product.name} · Crate & Cargo`} />
             <article className="grid lg:min-h-[calc(100dvh-20rem)] lg:grid-cols-2">
                 <div className="flex items-center justify-center p-0" style={{ backgroundColor: craft.color }}>
                     <div className="w-full max-w-2xl">
@@ -39,7 +38,7 @@ export default function Show({ product }: Props) {
                     <p className="mt-4 font-display text-4xl font-bold tabular-nums">{money(product.price_cents)}</p>
                     <p className="mt-5 max-w-lg text-lg leading-relaxed text-navy/80">{product.description}</p>
                     <div className="mt-8">
-                        <AddToCartForm productId={product.id} priceCents={product.price_cents} disabled={soldOut} />
+                        <AddToCartForm slug={product.slug} priceCents={product.price_cents} disabled={soldOut} />
                     </div>
                     <p className="mt-3 text-sm text-navy-soft">
                         {stockLine(product.stock)}

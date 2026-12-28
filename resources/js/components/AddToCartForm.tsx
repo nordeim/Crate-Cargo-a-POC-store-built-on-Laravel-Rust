@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { money } from '../lib/money';
 
 interface AddToCartFormProps {
-    productId: number;
+    /** Product route key (slug) for the add endpoint. */
+    slug: string;
     /** Compact renders the tile's short outline action. */
     compact?: boolean;
     label?: string;
@@ -19,7 +20,7 @@ interface AddToCartFormProps {
  * and keyboard focus is never dropped to the body.
  */
 export default function AddToCartForm({
-    productId,
+    slug,
     compact = false,
     label,
     priceCents,
@@ -32,7 +33,7 @@ export default function AddToCartForm({
         setPending(true);
 
         router.post(
-            `/cart/items/${productId}`,
+            `/cart/items/${slug}`,
             {},
             {
                 preserveScroll: true,
